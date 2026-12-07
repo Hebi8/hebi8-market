@@ -1,9 +1,10 @@
 /** What the alert lines, the alert list and the overview badges show (§2.6, §5.1, §5.2), read from the vault, the cache and the quotes table. No network. */
 import type { AlertCheck, AlertCond, AlertCondition, AlertTrigger } from "./alert-conds";
-import { ALERT_CHECKS, ALERT_CONDS, WATCHLIST, conditionLevels } from "./alert-conds";
+import { ALERT_CONDS, alertCheckLabel, alertWatchlistLabel, conditionLevels, describeCondition } from "./alert-conds";
 import { adoptConditionState, alertFiredAt, alertKeys, readState, stateId } from "./alerts";
 import { lastInputs, loadDaily, type DailyReader } from "./bars";
-import { checkNote, describeAlert, isLive, type AlertDef, type Config } from "./config";
+import { checkNote, describeAlert, isLive, shortName, type AlertDef, type Config } from "./config";
+import type { Locale } from "./i18n";
 import { nameOf } from "./names";
 import { liveReader, priceTime } from "./quotes";
 import { getSymbol, readQuotes, type SymbolRow } from "./store";
@@ -57,7 +58,13 @@ export function latestPrice(key: string, cfg: Config, quotes = readQuotes(), sym
   }
 }
 
-export function alertViews(vault: string, cfg: Config, symbols: Record<string, SymbolRow>): AlertView[] {
+function alertDisplayLabel(a: AlertDef, aliases: Record<string, string>, locale: Locale): string {
+  if (locale === "zh" || a.ownLabel || !a.condition) return a.label;
+  const what = describeCondition(a.condition, "en");
+  return a.key ? `${shortName(a.key, aliases)} ${what}` : what;
+}
+
+export function alertViews(vault: string, cfg: Config, symbols: Record<string, SymbolRow>, locale: Locale = "zh"): AlertView[] {
   const fired = alertFiredAt(vault);
   const quotes = readQuotes();
   const read = liveReader(quotes);
@@ -71,9 +78,9 @@ export function alertViews(vault: string, cfg: Config, symbols: Record<string, S
     return {
       id: a.id,
       key: a.key,
-      name: a.key ? nameOf(cfg, a.key, symbols[a.key]?.name) : WATCHLIST,
-      label: a.label,
-      summary: [describeAlert(a), checkNote(a)].filter(Boolean).join(" · "),
+      name: a.key ? nameOf(cfg, a.key, symbols[a.key]?.name, locale) : alertWatchlistLabel(locale),
+      label: alertDisplayLabel(a, cfg.aliases, locale),
+      summary: [describeAlert(a, locale), checkNote(a, locale)].filter(Boolean).join(" · "),
       ownLabel: a.ownLabel,
       cond: a.condition?.cond ?? null,
       value: a.condition?.value ?? null,
@@ -106,9 +113,21 @@ export interface AlertBadge {
   title: string;
 }
 
-/** How an alert fires, in words: 「全部自选 · K 线收盘 · 每根 K 线最多一次 · 推送」 */
-export function alertScope(a: Pick<AlertDef, "key" | "trigger" | "notify" | "check">): string {
-  return [a.key ? null : WATCHLIST, ALERT_CHECKS[a.check], a.trigger === "once" ? "仅一次" : "每根 K 线最多一次", a.notify ? "推送到通知通道" : "只在总览显示"].filter(Boolean).join(" · ");
+/** How an alert fires, in words. */
+export function alertScope(a: Pick<AlertDef, "key" | "trigger" | "notify" | "check">, locale: Locale = "zh"): string {
+  if (locale === "en") {
+    return [
+      a.key ? null : alertWatchlistLabel("en"),
+      alertCheckLabel(a.check, "en"),
+      a.trigger === "once" ? "Once" : "Once per bar",
+      a.notify ? "Push enabled" : "Overview only",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  return [a.key ? null : alertWatchlistLabel("zh"), alertCheckLabel(a.check, "zh"), a.trigger === "once" ? "仅一次" : "每根 K 线最多一次", a.notify ? "推送到通知通道" : "只在总览显示"]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
@@ -116,30 +135,47 @@ export function alertScope(a: Pick<AlertDef, "key" | "trigger" | "notify" | "che
  * symbol always shows; one on the whole watchlist only where it holds or fired this week (the
  * week by the clock in `sync.tz`), so it reads like a filter.
  */
-export function alertBadges(vault: string, cfg: Config, now = new Date()): Record<string, AlertBadge[]> {
+export function alertBadges(vault: string, cfg: Config, now = new Date(), locale: Locale = "zh"): Record<string, AlertBadge[]> {
   adoptConditionState(vault, cfg);
   const rows = readState(vault);
   const week = currentWeekId(cfg.sync.tz, now);
-  const day = new Intl.DateTimeFormat("zh-CN", { timeZone: cfg.sync.tz, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const day = new Intl.DateTimeFormat(locale === "en" ? "en-US" : "zh-CN", {
+    timeZone: cfg.sync.tz,
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
   const out: Record<string, AlertBadge[]> = {};
   for (const a of cfg.alerts) {
     // a draft is nobody's alert yet
     if (a.draft) continue;
     // an event (a crossing) holds once it fired; a state or formula holds while it is true
     const event = a.condition !== null && ALERT_CONDS[a.condition.cond].kind === "event";
+    const label = alertDisplayLabel(a, cfg.aliases, locale);
     for (const key of alertKeys(a, cfg)) {
       const row = rows.get(stateId(a.id, key));
       const firedAt = row?.firedAt ?? null;
-      const last = firedAt === null ? "" : `（上次触发 ${day.format(firedAt)}）`;
       let state: BadgeState;
       let status: string;
-      if (firedAt !== null && currentWeekId(cfg.sync.tz, new Date(firedAt)) === week) [state, status] = ["fresh", `本周新触发（${day.format(firedAt)}）`];
-      else if (!a.enabled) [state, status] = a.trigger === "once" && firedAt !== null ? ["on", `已触发${last}`] : ["stopped", "已停止"];
-      else if (event ? firedAt !== null : row?.state === 1) [state, status] = ["on", event ? `已触发${last}` : `成立中${last}`];
-      else [state, status] = ["idle", `未触发${last}`];
+      if (locale === "en") {
+        const last = firedAt === null ? "" : ` (last fired ${day.format(firedAt)})`;
+        if (firedAt !== null && currentWeekId(cfg.sync.tz, new Date(firedAt)) === week) [state, status] = ["fresh", `Triggered this week (${day.format(firedAt)})`];
+        else if (!a.enabled) [state, status] = a.trigger === "once" && firedAt !== null ? ["on", `Triggered${last}`] : ["stopped", "Stopped"];
+        else if (event ? firedAt !== null : row?.state === 1) [state, status] = ["on", event ? `Triggered${last}` : `Active${last}`];
+        else [state, status] = ["idle", `Not triggered${last}`];
+      } else {
+        const last = firedAt === null ? "" : `（上次触发 ${day.format(firedAt)}）`;
+        if (firedAt !== null && currentWeekId(cfg.sync.tz, new Date(firedAt)) === week) [state, status] = ["fresh", `本周新触发（${day.format(firedAt)}）`];
+        else if (!a.enabled) [state, status] = a.trigger === "once" && firedAt !== null ? ["on", `已触发${last}`] : ["stopped", "已停止"];
+        else if (event ? firedAt !== null : row?.state === 1) [state, status] = ["on", event ? `已触发${last}` : `成立中${last}`];
+        else [state, status] = ["idle", `未触发${last}`];
+      }
       if (!a.key && (state === "idle" || state === "stopped")) continue;
-      const title = [a.label, describeAlert(a), alertScope(a), `状态：${status}`].filter((line, i) => i !== 1 || line !== a.label).join("\n");
-      (out[key] ??= []).push({ id: a.id, label: a.label, state, status, title });
+      const statusLine = locale === "en" ? `Status: ${status}` : `状态：${status}`;
+      const title = [label, describeAlert(a, locale), alertScope(a, locale), statusLine].filter((line, i) => i !== 1 || line !== label).join("\n");
+      (out[key] ??= []).push({ id: a.id, label, state, status, title });
     }
   }
   return out;

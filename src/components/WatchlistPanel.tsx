@@ -2,8 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import { changeColor, fmtPct, fmtPrice } from "@/lib/format";
+import { displayGroupName } from "@/lib/i18n";
 import { mergeTarget } from "@/lib/watchlist";
 import { IconClose, IconPlus } from "./chart-icons";
+import { useLocale } from "./UiProvider";
 import { rowAttrs } from "./use-drag-sort";
 import { useWatchlist, type Removable } from "./use-watchlist";
 import { DragHandle, FoldButton, GroupMenu, NewGroup } from "./WatchlistParts";
@@ -38,6 +40,8 @@ export function WatchlistPanel({
   onClose: () => void;
   className?: string;
 }) {
+  const locale = useLocale();
+  const en = locale === "en";
   const wl = useWatchlist(serverGroups, { readOnly });
   const groups = wl.groups;
   // the × has its own column after the numbers, wide enough for a finger where it always shows
@@ -48,31 +52,32 @@ export function WatchlistPanel({
   }, [current]);
 
   return (
-    <aside className={`flex flex-col bg-card text-xs ${className}`} aria-label="自选列表">
+    <aside className={`flex flex-col bg-card text-xs ${className}`} aria-label={en ? "Watchlist" : "自选列表"}>
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line pr-1 pl-3">
-        <span className="flex-1 font-medium">自选列表</span>
+        <span className="flex-1 font-medium">{en ? "Watchlist" : "自选列表"}</span>
         {!readOnly && (
-          <button type="button" onClick={onAdd} className="tb-btn h-7 min-w-7" title="添加商品" aria-label="添加商品到自选">
+          <button type="button" onClick={onAdd} className="tb-btn h-7 min-w-7" title={en ? "Add symbol" : "添加商品"} aria-label={en ? "Add symbol to watchlist" : "添加商品到自选"}>
             <IconPlus size={16} />
           </button>
         )}
-        <button type="button" onClick={onClose} className="tb-btn h-7 min-w-7" title="收起" aria-label="收起自选列表">
+        <button type="button" onClick={onClose} className="tb-btn h-7 min-w-7" title={en ? "Close" : "收起"} aria-label={en ? "Close watchlist" : "收起自选列表"}>
           <IconClose size={16} />
         </button>
       </div>
       <div className={`flex h-7 shrink-0 items-center gap-2 border-b border-line pl-4 text-[11px] text-muted ${end}`}>
-        <span className="flex-1">标的</span>
-        <span className="w-20 text-right">最新价</span>
+        <span className="flex-1">{en ? "Symbol" : "标的"}</span>
+        <span className="w-20 text-right">{en ? "Last" : "最新价"}</span>
         <span className="w-14 text-right">{changeLabel}</span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-2" {...wl.drag.rootProps}>
         {groups.map((g) => {
           const open = !wl.collapsed.includes(g.name);
+          const groupShown = displayGroupName(g.name, locale);
           return (
             <div key={g.name}>
               <div {...rowAttrs(`g:${g.name}`, g.name, wl.drag)} className="relative flex items-center gap-1 pt-2 pr-1 pb-0.5 pl-4 text-[11px] font-medium text-muted">
                 {wl.canDrag && (
-                  <DragHandle label={`分组「${g.name}」`} onKeyDown={(e) => wl.drag.onHandleKeyDown(e, { kind: "group", name: g.name })} className="absolute top-2 left-0.5 w-3" />
+                  <DragHandle label={en ? `Group "${groupShown}"` : `分组「${g.name}」`} onKeyDown={(e) => wl.drag.onHandleKeyDown(e, { kind: "group", name: g.name })} className="absolute top-2 left-0.5 w-3" />
                 )}
                 <FoldButton name={g.name} open={open} count={g.items.length} onToggle={() => wl.toggle(g.name)} />
                 <span className="flex-1" />
@@ -88,7 +93,7 @@ export function WatchlistPanel({
               </div>
               {open && g.items.length === 0 && (
                 <div {...rowAttrs(`e:${g.name}`, g.name, wl.drag)} className="py-1.5 pr-3 pl-4 text-[11px] text-muted">
-                  这组还没有标的
+                  {en ? "No symbols in this group" : "这组还没有标的"}
                 </div>
               )}
               {open &&
@@ -118,8 +123,8 @@ export function WatchlistPanel({
                           // a press here is not the start of a drag
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={() => wl.edit.removeSymbol(item, g.name)}
-                          aria-label={`从自选移除 ${item.name}`}
-                          title="移除"
+                          aria-label={en ? `Remove ${item.name} from watchlist` : `从自选移除 ${item.name}`}
+                          title={en ? "Remove" : "移除"}
                           className="row-remove-btn absolute top-1 right-0 flex h-6 w-5 items-center justify-center rounded text-muted hover:text-fg [@media(hover:none)]:top-0 [@media(hover:none)]:h-8 [@media(hover:none)]:w-9"
                         >
                           <IconClose size={14} />

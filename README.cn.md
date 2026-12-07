@@ -14,7 +14,7 @@
 
 ![示例自选总览：分组行情、周期涨跌和两年走势图](docs/images/overview.png)
 
-Next.js + [KLineChart](https://github.com/klinecharts/KLineChart) + SQLite。你的自选、笔记、画线都存在一个 YAML + Markdown 的 `vault/` 目录里，数据库只是缓存。
+Next.js + [KLineChart](https://github.com/klinecharts/KLineChart) + SQLite。你的自选、笔记、画线都存在一个 YAML + Markdown 的 `vault/` 目录里，数据库只是缓存。Web 界面支持中 / 英双语（首次访问按浏览器语言自动选择，页头可随时切换）。
 
 作者自己在用的实例：<https://market-hebi8.dreaife.tokyo>，不登录也能看作者的自选和图表，只是不能改。
 
@@ -29,7 +29,7 @@ Next.js + [KLineChart](https://github.com/klinecharts/KLineChart) + SQLite。你
 - **警报与通知**：照 TradingView 的条件，或者自己写公式；盘中每 5 分钟判断一次，推到 Telegram、webhook 或网页推送。
 - **公式与代码指标**：一套公式语言，图表指标、警报、对比都用它；写不出来的逻辑可以写成代码指标。
 - **笔记与复盘**：每个标的一篇 markdown 笔记，每周一篇复盘日志，自动保存。
-- **商品详情**：简介、行业、市值、基金持仓和相关链接，简介可以一键翻成中文。
+- **商品详情**：简介、行业、市值、基金持仓和相关链接；中文界面下简介可以一键翻成中文。
 - **从 TradingView 搬家**：导入导出自选列表，按布局导入画线。
 - **让 agent 接入（MCP）**：给 agent 一个令牌，让它读行情、用公式扫自选、帮你存警报。
 - **多人共用**：几个人用 GitHub 登录共用一台实例，各人的 vault 分开；不登录的访客只能看。

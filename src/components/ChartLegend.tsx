@@ -6,6 +6,7 @@ import { useLocalStorage } from "@/lib/use-local-storage";
 import type { CompareEntry } from "@/lib/vault";
 import { IconCaret, IconClose, IconEye, IconGear, IconMore } from "./chart-icons";
 import { Dropdown } from "./Dialog";
+import { useLocale } from "./UiProvider";
 import type { LegendSnapshot } from "./chart-types";
 
 const CANDLE_PANE = "candle_pane";
@@ -65,25 +66,26 @@ function RowActions({
   /** TradingView's ⋯ → 移动到: the one pane this row's indicator can go to, and the move */
   move?: { to: string; onMove: () => void };
 }) {
+  const en = useLocale() === "en";
   const btn = "flex h-5 w-5 items-center justify-center rounded text-muted hover:bg-fg/10 hover:text-fg";
   return (
     <>
-      <button type="button" className={btn} onClick={onToggle} title={hidden ? "显示" : "隐藏"} aria-label={hidden ? "显示" : "隐藏"}>
+      <button type="button" className={btn} onClick={onToggle} title={hidden ? (en ? "Show" : "显示") : en ? "Hide" : "隐藏"} aria-label={hidden ? (en ? "Show" : "显示") : en ? "Hide" : "隐藏"}>
         <IconEye size={14} off={hidden} />
       </button>
       {onSettings && (
-        <button type="button" className={btn} onClick={onSettings} title="设置" aria-label="设置">
+        <button type="button" className={btn} onClick={onSettings} title={en ? "Settings" : "设置"} aria-label={en ? "Settings" : "设置"}>
           <IconGear size={14} />
         </button>
       )}
-      <button type="button" className={btn} onClick={onRemove} title="移除" aria-label="移除">
+      <button type="button" className={btn} onClick={onRemove} title={en ? "Remove" : "移除"} aria-label={en ? "Remove" : "移除"}>
         <IconClose size={14} />
       </button>
       {move && (
-        <Dropdown label={<IconMore size={14} />} title="更多" className={btn} menuClassName="min-w-[9rem]">
+        <Dropdown label={<IconMore size={14} />} title={en ? "More" : "更多"} className={btn} menuClassName="min-w-[10rem]">
           {(close) => (
             <>
-              <div className="px-2 pt-1.5 pb-1 text-[11px] text-muted">移动到</div>
+              <div className="px-2 pt-1.5 pb-1 text-[11px] text-muted">{en ? "Move to" : "移动到"}</div>
               <button
                 role="menuitem"
                 className="menu-item"
@@ -157,6 +159,7 @@ function Row({
 }
 
 export function ChartLegend({ store, title, subtitle, pricePrecision, compare, names, labels, hiddenIndicators, onIndicator, onCompare, onMainHeight }: ChartLegendProps) {
+  const en = useLocale() === "en";
   const snap = useSyncExternalStore(store.subscribe, store.get, () => EMPTY);
   /** TradingView's arrow under the main legend: the indicator rows fold away, the symbol row stays */
   const [collapsed, setCollapsed] = useLocalStorage("hebi8:chart:legend-collapsed", false);
@@ -201,7 +204,7 @@ export function ChartLegend({ store, title, subtitle, pricePrecision, compare, n
             onToggle={() => onIndicator(ind.name, "toggle")}
             onSettings={() => onIndicator(ind.name, "settings")}
             onRemove={() => onIndicator(ind.name, "remove")}
-            move={{ to: ind.paneId === CANDLE_PANE ? "下方新窗格" : "主图窗格", onMove: () => onIndicator(ind.name, "move") }}
+            move={{ to: ind.paneId === CANDLE_PANE ? (en ? "New pane below" : "下方新窗格") : en ? "Main chart pane" : "主图窗格", onMove: () => onIndicator(ind.name, "move") }}
           />
         }
       >
@@ -232,7 +235,7 @@ export function ChartLegend({ store, title, subtitle, pricePrecision, compare, n
       >
         {live?.value != null && <span className="tabular whitespace-nowrap" style={{ color: entry.color }}>{fmtPrice(live.value)}</span>}
         {live?.pct != null && (
-          <span className={`tabular whitespace-nowrap ${changeColor(live.pct)}`} title="相对可见区间起点">
+          <span className={`tabular whitespace-nowrap ${changeColor(live.pct)}`} title={en ? "Change from left edge of visible range" : "相对可见区间起点"}>
             {fmtPct(live.pct, 2)}
           </span>
         )}
@@ -258,19 +261,19 @@ export function ChartLegend({ store, title, subtitle, pricePrecision, compare, n
           {c && (
             <span className={`tabular flex flex-wrap gap-x-2 ${ohlcColor}`}>
               <span className="whitespace-nowrap">
-                <span className="text-muted">开</span>
+                <span className="text-muted">{en ? "O" : "开"}</span>
                 {px(c.open)}
               </span>
               <span className="whitespace-nowrap">
-                <span className="text-muted">高</span>
+                <span className="text-muted">{en ? "H" : "高"}</span>
                 {px(c.high)}
               </span>
               <span className="whitespace-nowrap">
-                <span className="text-muted">低</span>
+                <span className="text-muted">{en ? "L" : "低"}</span>
                 {px(c.low)}
               </span>
               <span className="whitespace-nowrap">
-                <span className="text-muted">收</span>
+                <span className="text-muted">{en ? "C" : "收"}</span>
                 {px(c.close)}
               </span>
               {change != null && (
@@ -289,8 +292,8 @@ export function ChartLegend({ store, title, subtitle, pricePrecision, compare, n
             type="button"
             className="pointer-events-auto ml-0.5 flex h-5 items-center gap-0.5 rounded px-0.5 text-muted hover:bg-fg/10 hover:text-fg"
             onClick={() => setCollapsed(!collapsed)}
-            title={collapsed ? "显示指标图例" : "隐藏指标图例"}
-            aria-label={collapsed ? "显示指标图例" : "隐藏指标图例"}
+            title={collapsed ? (en ? "Show indicator legend" : "显示指标图例") : en ? "Hide indicator legend" : "隐藏指标图例"}
+            aria-label={collapsed ? (en ? "Show indicator legend" : "显示指标图例") : en ? "Hide indicator legend" : "隐藏指标图例"}
             aria-expanded={!collapsed}
           >
             <IconCaret size={14} className={collapsed ? "" : "rotate-180"} />

@@ -12,6 +12,7 @@ import path from "node:path";
 import { isAlias, isMap, isNode, isScalar, isSeq, parse, parseDocument, visit, type Alias, type Document, type Node, type YAMLMap, type YAMLSeq } from "yaml";
 import type { FibTemplate } from "@/components/fib";
 import { ConfigError, INSTANCE_KEYS, isLogin, normalizeConfig, normalizeUserConfig, resolveKey, writtenGroupName, type Config } from "./config";
+import type { Locale } from "./i18n";
 import { fileKey, hash6, isValidKey, type Timeframe } from "./symbols";
 import { applyOp, groupNames, opError, type WatchlistOp } from "./watchlist";
 import { isWeekId } from "./week";
@@ -138,30 +139,34 @@ function atomicWrite(file: string, text: string): void {
 /** Parsed configs by file; a user's also depends on the root config it was merged with. */
 const cache = new Map<string, { mtimeMs: number; size: number; root: Config | null; config: Config }>();
 
-function parseYaml(text: string): Document {
+function parseYaml(text: string, locale: Locale = "zh"): Document {
   const doc = parseDocument(text);
   const err = doc.errors[0];
   if (err) {
     const line = err.linePos?.[0]?.line;
-    throw new ConfigError(`hebi8.yaml${line ? ` 第 ${line} 行` : ""}：${err.message.split("\n")[0]}`);
+    throw new ConfigError(
+      locale === "en"
+        ? `hebi8.yaml${line ? ` line ${line}` : ""}: ${err.message.split("\n")[0]}`
+        : `hebi8.yaml${line ? ` 第 ${line} 行` : ""}：${err.message.split("\n")[0]}`,
+    );
   }
   return doc;
 }
 
-const normalizeIn = (raw: unknown, root: Config | null) => (root ? normalizeUserConfig(raw, root) : normalizeConfig(raw));
+const normalizeIn = (raw: unknown, root: Config | null, locale: Locale = "zh") => (root ? normalizeUserConfig(raw, root, locale) : normalizeConfig(raw, locale));
 
-export function readConfig(dir: string): Config {
+export function readConfig(dir: string, locale: Locale = "zh"): Config {
   const file = yamlPath(dir);
   let stat: fs.Stats;
   try {
     stat = fs.statSync(file);
   } catch {
-    throw new ConfigError(`找不到 ${file}`);
+    throw new ConfigError(locale === "en" ? `Cannot find ${file}` : `找不到 ${file}`);
   }
-  const root = isRoot(dir) ? null : readConfig(vaultDir());
+  const root = isRoot(dir) ? null : readConfig(vaultDir(), locale);
   const hit = cache.get(file);
   if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size && hit.root === root) return hit.config;
-  const config = normalizeIn(parseYaml(fs.readFileSync(file, "utf8")).toJS(), root);
+  const config = normalizeIn(parseYaml(fs.readFileSync(file, "utf8"), locale).toJS(), root, locale);
   cache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, root, config });
   return config;
 }
@@ -169,9 +174,9 @@ export function readConfig(dir: string): Config {
 /** When a vault's yaml was last written (ms). */
 export const configMtime = (dir: string) => fs.statSync(yamlPath(dir)).mtimeMs;
 
-export function readConfigSafe(dir: string): { config: Config | null; error: string | null } {
+export function readConfigSafe(dir: string, locale: Locale = "zh"): { config: Config | null; error: string | null } {
   try {
-    return { config: readConfig(dir), error: null };
+    return { config: readConfig(dir, locale), error: null };
   } catch (err) {
     return { config: null, error: err instanceof Error ? err.message : String(err) };
   }
@@ -471,11 +476,11 @@ function readGroups(doc: Document, groups: YAMLSeq, aliases: Record<string, stri
  * gets the name it is shown with written down, so the next edit finds the same group. Throws what
  * `opError` says.
  */
-export function editGroups(doc: Document, op: WatchlistOp, aliases: Record<string, string>): void {
+export function editGroups(doc: Document, op: WatchlistOp, aliases: Record<string, string>, locale: Locale = "zh"): void {
   const plan = () => {
     const seq = ownGroups(doc);
     const groups = readGroups(doc, seq, aliases);
-    const error = opError(groups, op);
+    const error = opError(groups, op, locale);
     if (error) throw new Error(error);
     const next = applyOp(groups, op);
     const old = next.map((g) => groups.findIndex((o) => o.node === g.node && g.node !== undefined));
@@ -609,6 +614,12 @@ export function listNotes(dir: string): { key: string; body: string }[] {
 // ---------------------------------------------------------------------------- journal
 
 export const JOURNAL_TEMPLATE = "## 市场\n\n\n## 持仓与自选\n\n\n## 变动\n\n\n## 下周看什么\n\n";
+
+const JOURNAL_TEMPLATE_EN = "## Market\n\n\n## Holdings & Watchlist\n\n\n## Changes\n\n\n## Next Week\n\n";
+
+export function journalTemplate(locale: Locale = "zh"): string {
+  return locale === "en" ? JOURNAL_TEMPLATE_EN : JOURNAL_TEMPLATE;
+}
 
 const journalPath = (dir: string, week: string) => {
   if (!isWeekId(week)) throw new Error(`无效的周「${week}」`);

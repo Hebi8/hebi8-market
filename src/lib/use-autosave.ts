@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ActionResult } from "@/app/actions";
+import type { Locale } from "@/lib/i18n";
 
 export type SaveStatus = { state: "saved"; at: number | null } | { state: "saving" } | { state: "dirty" } | { state: "error"; message: string };
 
@@ -31,6 +32,18 @@ const subscribe = (cb: () => void) => {
   return () => window.removeEventListener("storage", cb);
 };
 
+/** Whether a fresh `initial` prop (e.g. a translated starter template) should replace the editor buffer. */
+export function shouldSyncInitial(opts: {
+  savedAt: number | null;
+  persisted: boolean;
+  status: SaveStatus;
+  text: string;
+  saved: string;
+  hasDraft: boolean;
+}): boolean {
+  return opts.savedAt === null && !opts.persisted && opts.status.state === "saved" && opts.text === opts.saved && !opts.hasDraft;
+}
+
 /**
  * Text that saves itself: a debounced save after typing stops, Ctrl/Cmd+S right away, a
  * beforeunload guard while dirty, and a localStorage draft in case the save never lands.
@@ -39,7 +52,9 @@ export function useAutosave({ storageKey, initial, savedAt, save, delay = 1000 }
   const [text, setTextState] = useState(initial);
   const [saved, setSaved] = useState(initial);
   const [status, setStatus] = useState<SaveStatus>({ state: "saved", at: savedAt });
+  const [persisted, setPersisted] = useState(savedAt !== null);
   const [dismissed, setDismissed] = useState(false);
+  const [template, setTemplate] = useState(initial);
   const latest = useRef(initial);
   const onDisk = useRef(initial);
   const saveRef = useRef(save);
@@ -56,11 +71,23 @@ export function useAutosave({ storageKey, initial, savedAt, save, delay = 1000 }
     if (!rawDraft || dismissed) return null;
     try {
       const d = JSON.parse(rawDraft) as Draft;
-      return typeof d.text === "string" && d.text !== initial && d.at > (savedAt ?? 0) ? d : null;
+      return typeof d.text === "string" && d.text !== saved && d.at > (savedAt ?? 0) ? d : null;
     } catch {
       return null;
     }
-  }, [rawDraft, dismissed, initial, savedAt]);
+  }, [rawDraft, dismissed, saved, savedAt]);
+
+  if (initial !== saved && shouldSyncInitial({ savedAt, persisted, status, text, saved, hasDraft: draft !== null })) {
+    setTextState(initial);
+    setSaved(initial);
+    setTemplate(initial);
+  }
+  useEffect(() => {
+    if (latest.current === onDisk.current && !inflight.current) {
+      latest.current = template;
+      onDisk.current = template;
+    }
+  }, [template]);
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
@@ -78,6 +105,7 @@ export function useAutosave({ storageKey, initial, savedAt, save, delay = 1000 }
         }
         onDisk.current = value;
         setSaved(value);
+        setPersisted(true);
         if (latest.current === value) {
           localStorage.removeItem(storageKey);
           setStatus({ state: "saved", at: Date.now() });
@@ -153,7 +181,19 @@ export function useAutosave({ storageKey, initial, savedAt, save, delay = 1000 }
 
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 
-export function statusText(status: SaveStatus): string {
+export function statusText(status: SaveStatus, locale: Locale = "zh"): string {
+  if (locale === "en") {
+    switch (status.state) {
+      case "saved":
+        return status.at ? `Saved ${clock(status.at)}` : "Saved";
+      case "saving":
+        return "Saving…";
+      case "dirty":
+        return "Unsaved";
+      case "error":
+        return `Save failed: ${status.message}`;
+    }
+  }
   switch (status.state) {
     case "saved":
       return status.at ? `已保存 ${clock(status.at)}` : "已保存";

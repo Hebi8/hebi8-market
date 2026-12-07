@@ -10,6 +10,7 @@
 import crypto from "node:crypto";
 import type { Config } from "./config";
 import { getDb } from "./db";
+import type { Locale } from "./i18n";
 import { profileLinks } from "./links";
 import { nameOf } from "./names";
 import { isChinese, nextEarnings, profileDue, type ProfileState, type ProfileView, type SourceProfile, type Translation } from "./profile";
@@ -102,19 +103,19 @@ const translating = new Map<string, Promise<string>>();
  * answer for the old text is not stored over it. Throws (Chinese, for the page) when there is
  * nothing to translate or no model.
  */
-export async function translateDescription(key: string): Promise<Translation> {
+export async function translateDescription(key: string, locale: Locale = "zh"): Promise<Translation> {
   const current = () => (isSynthetic(key) ? undefined : readProfile(key)?.profile?.description);
   const source = current();
-  if (!source) throw new Error("这个标的没有可翻译的简介");
+  if (!source) throw new Error(locale === "en" ? "This symbol has no description to translate" : "这个标的没有可翻译的简介");
   const stored = readTranslation(key, source);
   if (stored) return { source, text: stored };
   const llm = llmConfig();
-  if (!llm) throw new Error("这台实例没有配置翻译用的模型");
+  if (!llm) throw new Error(locale === "en" ? "No translation model is configured on this instance" : "这台实例没有配置翻译用的模型");
   const hash = hashOf(source);
   const id = `${key} ${hash}`;
   let job = translating.get(id);
   if (!job) {
-    job = translateToChinese(source, llm)
+    job = translateToChinese(source, llm, locale)
       .then((text) => {
         if (current() === source) getDb().prepare("INSERT OR REPLACE INTO translations (key, hash, text, model, at) VALUES (?, ?, ?, ?, ?)").run(key, hash, text, llm.model, Date.now());
         return text;
@@ -127,8 +128,8 @@ export async function translateDescription(key: string): Promise<Translation> {
 
 // ---------------------------------------------------------------------------- read
 
-/** One symbol for the 商品详情 panel and for agents, from the cache only; names are the viewer's. */
-export function profileView(key: string, cfg: Config): ProfileView {
+/** One symbol for the Symbol Details panel and for agents, from the cache only; names are the viewer's. */
+export function profileView(key: string, cfg: Config, locale: Locale = "zh"): ProfileView {
   if (isSynthetic(key)) {
     const symbols = listSymbols();
     let legs: string[] = [];
@@ -151,7 +152,7 @@ export function profileView(key: string, cfg: Config): ProfileView {
       translation: null,
       translatable: false,
       links: [],
-      legs: legs.map((k) => ({ key: k, name: nameOf(cfg, k, symbols[k]?.name) })),
+      legs: legs.map((k) => ({ key: k, name: nameOf(cfg, k, symbols[k]?.name, locale) })),
     };
   }
   const row = getSymbol(key);
@@ -171,7 +172,7 @@ export function profileView(key: string, cfg: Config): ProfileView {
     pending: Boolean(adapters[source].profile) && !stored?.profile,
     translation: description ? readTranslation(key, description) : null,
     translatable: Boolean(description && !isChinese(description) && llmConfig()),
-    links: profileLinks({ key, kind: row?.kind ?? null, exchange: row?.exchange ?? null, profile: stored?.profile ?? null }),
+    links: profileLinks({ key, kind: row?.kind ?? null, exchange: row?.exchange ?? null, profile: stored?.profile ?? null }, locale),
     legs: null,
   };
 }

@@ -7,6 +7,7 @@
 import { normalizeTimeframes } from "@/components/drawing-spec";
 import { drawingStyles, type LineDash } from "@/components/drawing-style";
 import { FIB_DEFAULTS, FIB_DRAWINGS, FIB_LEVELS, isDefaultFibLevels, type FibLevelItem, type FibSettings } from "@/components/fib";
+import type { Locale } from "./i18n";
 import { TIMEFRAMES, hash6, type Timeframe } from "./symbols";
 import { DAY, localDay } from "./time";
 import type { OverlaySpec } from "./vault";
@@ -110,12 +111,12 @@ export function normalizeDrawing(raw: unknown): TvDrawing | null {
  * Drawings from pasted JSON: the `sources` response (`{ payload: { sources } }`), its `sources`
  * object, a list of drawings, or one drawing. Throws on text that is not JSON.
  */
-export function parseTvSources(text: string): TvDrawing[] {
+export function parseTvSources(text: string, locale: Locale = "zh"): TvDrawing[] {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("不是 JSON：请粘贴 sources 接口的完整响应");
+    throw new Error(locale === "en" ? "Not valid JSON: paste the full response of the sources request" : "不是 JSON：请粘贴 sources 接口的完整响应");
   }
   if (isObj(data) && isObj(data.payload)) data = data.payload;
   if (isObj(data) && isObj(data.sources)) data = data.sources;
@@ -244,15 +245,15 @@ function offsetDay(days: number[], day: number, offset: number, interval: string
 
 type Pt = { timestamp: number; value: number };
 
-const REASON_POINTS = "点的数据不全";
-const REASON_OFFSET = "点在最后一根 K 线右边，换算不了";
+const reasonPoints = (locale: Locale) => (locale === "en" ? "Incomplete point data" : "点的数据不全");
+const reasonOffset = (locale: Locale) => (locale === "en" ? "Point is past the last bar and cannot be mapped" : "点在最后一根 K 线右边，换算不了");
 
-function convertPoint(p: TvPoint, ctx: DrawingContext): Pt | string {
-  if (!Number.isFinite(p.time_t) || !Number.isFinite(p.price)) return REASON_POINTS;
+function convertPoint(p: TvPoint, ctx: DrawingContext, locale: Locale): Pt | string {
+  if (!Number.isFinite(p.time_t) || !Number.isFinite(p.price)) return reasonPoints(locale);
   let day = snap(ctx.days, pointDay(p.time_t, ctx.timeZone));
   if (p.offset) {
     const moved = offsetDay(ctx.days, day, p.offset, p.interval, ctx.sessionMinutes);
-    if (moved === null) return REASON_OFFSET;
+    if (moved === null) return reasonOffset(locale);
     day = moved;
   }
   return { timestamp: day * 1000, value: p.price };
@@ -325,9 +326,9 @@ const TV_FIB_DEFAULTS: readonly { level: number; color: string; visible: boolean
   { level: 4.764, color: "#089981", visible: false },
 ];
 
-const REASON_NO_FIB_LEVELS = "无可见斐波档位";
-const REASON_INTRADAY_ONLY = "仅日内周期可见";
-const REASON_UNSUPPORTED_TIMEFRAMES = "不在支持的周期范围内";
+const reasonNoFibLevels = (locale: Locale) => (locale === "en" ? "No visible Fibonacci levels" : "无可见斐波档位");
+const reasonIntradayOnly = (locale: Locale) => (locale === "en" ? "Visible on intraday timeframes only" : "仅日内周期可见");
+const reasonUnsupportedTimeframes = (locale: Locale) => (locale === "en" ? "Outside supported timeframes" : "不在支持的周期范围内");
 
 /**
  * Merge TradingView's `level1..level24` (`{ coeff, color, visible }`) slot-by-slot over
@@ -335,7 +336,7 @@ const REASON_UNSUPPORTED_TIMEFRAMES = "不在支持的周期范围内";
  * hidden slot like `level24` without resending `coeff`). Returns an error reason when every slot
  * ends up hidden, or `levels: undefined` when no slot changed / the visible set equals `FIB_LEVELS`.
  */
-function fibLevelsFromTv(state: Record<string, unknown>): { ok: true; levels: FibLevelItem[] | undefined } | { ok: false; reason: string } {
+function fibLevelsFromTv(state: Record<string, unknown>, locale: Locale): { ok: true; levels: FibLevelItem[] | undefined } | { ok: false; reason: string } {
   let touched = false;
   const slots = TV_FIB_DEFAULTS.map((d) => ({ ...d }));
   for (let i = 0; i < slots.length; i++) {
@@ -350,7 +351,7 @@ function fibLevelsFromTv(state: Record<string, unknown>): { ok: true; levels: Fi
   }
   if (!touched) return { ok: true, levels: undefined };
   const visible: FibLevelItem[] = slots.filter((s) => s.visible).map(({ level, color }) => ({ level, color }));
-  if (!visible.length) return { ok: false, reason: REASON_NO_FIB_LEVELS };
+  if (!visible.length) return { ok: false, reason: reasonNoFibLevels(locale) };
   return { ok: true, levels: isDefaultFibLevels(visible) ? undefined : visible };
 }
 
@@ -359,9 +360,9 @@ function fibLevelsFromTv(state: Record<string, unknown>): { ok: true; levels: Fi
  * TradingView recorded them (it keeps only what was changed from its defaults, which are this app's
  * too): `extendLines` is to the right. Returns an error when all levels were turned off.
  */
-function fibOf(state: Record<string, unknown>): { ok: true; fib: FibSettings | undefined } | { ok: false; reason: string } {
+function fibOf(state: Record<string, unknown>, locale: Locale): { ok: true; fib: FibSettings | undefined } | { ok: false; reason: string } {
   const { fillBackground, transparency, extendLines, extendLinesLeft, reverse } = state;
-  const parsed = fibLevelsFromTv(state);
+  const parsed = fibLevelsFromTv(state, locale);
   if (!parsed.ok) return parsed;
   const changed: Partial<FibSettings> = {
     ...(typeof fillBackground === "boolean" ? { background: fillBackground } : {}),
@@ -483,15 +484,16 @@ const SPECIAL = new Set(["LineToolTrendLine", "LineToolHorzRay", "LineToolEllips
 export const isSupportedTool = (type: string) => type in TV_TOOLS || SPECIAL.has(type);
 
 /** The skip reason for a tool this app does not have; reports count them per type. */
-export const unsupported = (type: string) => `没有对应的工具：${type}`;
+export const unsupported = (type: string, locale: Locale = "zh") => (locale === "en" ? `Unsupported tool: ${type}` : `没有对应的工具：${type}`);
 
 export type Converted = { ok: true; overlay: OverlaySpec } | { ok: false; reason: string };
 
 const mid = (a: Pt, b: Pt): Pt => ({ timestamp: (a.timestamp + b.timestamp) / 2, value: (a.value + b.value) / 2 });
 
 /** The app's name and points for a drawing whose points are already converted; a string is why not. */
-function shape(d: TvDrawing, pts: Pt[], ctx: DrawingContext): { name: string; points: Pt[] } | string {
-  const need = (n: number) => (pts.length >= n ? null : `点不够（${d.type} 要 ${n} 个）`);
+function shape(d: TvDrawing, pts: Pt[], ctx: DrawingContext, locale: Locale): { name: string; points: Pt[] } | string {
+  const en = locale === "en";
+  const need = (n: number) => (pts.length >= n ? null : en ? `Not enough points (${d.type} needs ${n})` : `点不够（${d.type} 要 ${n} 个）`);
   switch (d.type) {
     case "LineToolTrendLine": {
       const short = need(2);
@@ -541,8 +543,8 @@ function shape(d: TvDrawing, pts: Pt[], ctx: DrawingContext): { name: string; po
       // TradingView keeps the target and the stop as distances in ticks from the entry
       const profit = Number(d.state.profitLevel);
       const loss = Number(d.state.stopLevel);
-      if (!Number.isFinite(profit) || !Number.isFinite(loss)) return "多空持仓缺少止盈 / 止损";
-      if (ctx.tick === null) return "没有 K 线，算不出最小变动价位";
+      if (!Number.isFinite(profit) || !Number.isFinite(loss)) return en ? "Position drawing missing target/stop" : "多空持仓缺少止盈 / 止损";
+      if (ctx.tick === null) return en ? "No bars available to infer price tick size" : "没有 K 线，算不出最小变动价位";
       const [entry, edge] = pts;
       const dir = d.type === "LineToolRiskRewardLong" ? 1 : -1;
       const target = entry.value + dir * profit * ctx.tick;
@@ -558,7 +560,7 @@ function shape(d: TvDrawing, pts: Pt[], ctx: DrawingContext): { name: string; po
   if (map.points === "many") {
     // a brush stroke on intraday bars collapses onto days; repeats are dropped like the chart does
     const distinct = pts.filter((p, i) => i === 0 || p.timestamp !== pts[i - 1].timestamp || p.value !== pts[i - 1].value);
-    return distinct.length >= 2 ? { name: map.name, points: distinct } : "点不够";
+    return distinct.length >= 2 ? { name: map.name, points: distinct } : en ? "Not enough points" : "点不够";
   }
   return need(map.points) ?? { name: map.name, points: pts.slice(0, map.points) };
 }
@@ -567,20 +569,20 @@ function shape(d: TvDrawing, pts: Pt[], ctx: DrawingContext): { name: string; po
 const toDay = (p: Pt, days: number[]): Pt => ({ timestamp: snap(days, Math.floor(p.timestamp / 1000 / DAY) * DAY) * 1000, value: p.value });
 
 /** One TradingView drawing as an overlay record of `charts/<fileKey>.json`. */
-export function convertDrawing(d: TvDrawing, ctx: DrawingContext): Converted {
-  if (!isSupportedTool(d.type)) return { ok: false, reason: unsupported(d.type) };
+export function convertDrawing(d: TvDrawing, ctx: DrawingContext, locale: Locale = "zh"): Converted {
+  if (!isSupportedTool(d.type)) return { ok: false, reason: unsupported(d.type, locale) };
   const map = TV_TOOLS[d.type] as Mapping | undefined;
   const kind = map?.kind ?? "line";
   const text = typeof d.state.text === "string" ? d.state.text : "";
-  if (kind === "text" && !text.trim()) return { ok: false, reason: "文字为空" };
+  if (kind === "text" && !text.trim()) return { ok: false, reason: locale === "en" ? "Empty text" : "文字为空" };
 
   const pts: Pt[] = [];
   for (const p of d.points) {
-    const r = convertPoint(p, ctx);
+    const r = convertPoint(p, ctx, locale);
     if (typeof r === "string") return { ok: false, reason: r };
     pts.push(r);
   }
-  const s = shape(d, pts, ctx);
+  const s = shape(d, pts, ctx, locale);
   if (typeof s === "string") return { ok: false, reason: s };
 
   const overlay: OverlaySpec = { name: s.name, points: s.points.map((p) => (p.timestamp % (DAY * 1000) ? toDay(p, ctx.days) : p)) };
@@ -590,14 +592,17 @@ export function convertDrawing(d: TvDrawing, ctx: DrawingContext): Converted {
   if (d.state.visible === false) overlay.hidden = true;
   if (kind === "text") overlay.extendData = text;
   if (FIB_DRAWINGS.has(s.name)) {
-    const fib = fibOf(d.state);
+    const fib = fibOf(d.state, locale);
     if (!fib.ok) return fib;
     if (fib.fib) overlay.extendData = fib.fib;
   }
   const timeframes = timeframesFromTv(d.state.intervalsVisibilities);
   if (timeframes && timeframes.length === 0) {
     const vis = isObj(d.state.intervalsVisibilities) ? d.state.intervalsVisibilities : {};
-    return { ok: false, reason: vis.days === false && vis.weeks === false && vis.months === false ? REASON_INTRADAY_ONLY : REASON_UNSUPPORTED_TIMEFRAMES };
+    return {
+      ok: false,
+      reason: vis.days === false && vis.weeks === false && vis.months === false ? reasonIntradayOnly(locale) : reasonUnsupportedTimeframes(locale),
+    };
   }
   if (timeframes) overlay.timeframes = timeframes;
   return { ok: true, overlay };
@@ -616,14 +621,14 @@ export interface Conversion {
 }
 
 /** The drawings of one symbol, minus those imported before (`importedIds` of its chart). */
-export function convertDrawings(drawings: TvDrawing[], ctx: DrawingContext, imported: ReadonlySet<string>): Conversion {
+export function convertDrawings(drawings: TvDrawing[], ctx: DrawingContext, imported: ReadonlySet<string>, locale: Locale = "zh"): Conversion {
   const out: Conversion = { overlays: [], already: 0, skipped: {} };
   for (const d of drawings) {
     if (imported.has(d.id)) {
       out.already++;
       continue;
     }
-    const r = convertDrawing(d, ctx);
+    const r = convertDrawing(d, ctx, locale);
     if (r.ok) out.overlays.push({ ...r.overlay, tvId: d.id });
     else out.skipped[r.reason] = (out.skipped[r.reason] ?? 0) + 1;
   }

@@ -3,7 +3,9 @@
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addSymbol, editWatchlist } from "@/app/actions";
+import { LOCALE_COOKIE, displayGroupName, type Locale } from "@/lib/i18n";
 import type { SearchContext } from "@/lib/search";
+import { wellKnown } from "@/lib/wellknown";
 import { IconHelp } from "./chart-icons";
 import { AccountPanel } from "./AccountPanel";
 import { startWebLogin } from "./GitHubLogin";
@@ -25,16 +27,18 @@ export interface ToastOptions {
 }
 
 interface UiValue {
+  locale: Locale;
+  setLocale: (next: Locale) => void;
   searchCtx: SearchContext;
   openSearch: (query?: string, mode?: GlobalSearchMode) => void;
   toast: (message: string, opts?: ToastOptions) => void;
   /** Open the help drawer, on a given tab or the last one used */
   openHelp: (tab?: HelpTab) => void;
-  /** 登录: off to github.com where this origin has the web login, else the account drawer's device flow, started right away */
+  /** Sign in: off to github.com where this origin has the web login, else the account drawer's device flow, started right away */
   login: () => void;
-  /** 通知设置: the account drawer (the only place channels are set) */
+  /** Notifications: the account drawer (the only place channels are set) */
   openNotify: () => void;
-  /** 在其他设备上登录: the account drawer, with the one-time link made right away */
+  /** Sign in on another device: the account drawer, with the one-time link made right away */
   openDevice: () => void;
   /** The three-step how-to (opens by itself on the first visit to the overview) */
   openGuide: () => void;
@@ -48,15 +52,28 @@ export function useUi(): UiValue {
   return value;
 }
 
+export function useLocale(): Locale {
+  return useUi().locale;
+}
+
 const GUIDE_SEEN = "hebi8m:guide-seen";
 
 /** How the web login ended (`?login=`, set by `/api/github/callback`). */
-const LOGIN_NOTICES: Record<string, { message: string; error?: boolean }> = {
-  ok: { message: "已登录" },
-  denied: { message: "你在 GitHub 上取消了授权", error: true },
-  state: { message: "登录没有完成：这次登录已过期，或不是从这个浏览器发起的，请再试一次", error: true },
-  failed: { message: "登录失败：GitHub 没有给出登录凭据，请再试一次", error: true },
-  unavailable: { message: "这个地址不能跳转到 GitHub 登录，请再点一次「登录」", error: true },
+const LOGIN_NOTICES: Record<Locale, Record<string, { message: string; error?: boolean }>> = {
+  zh: {
+    ok: { message: "已登录" },
+    denied: { message: "你在 GitHub 上取消了授权", error: true },
+    state: { message: "登录没有完成：这次登录已过期，或不是从这个浏览器发起的，请再试一次", error: true },
+    failed: { message: "登录失败：GitHub 没有给出登录凭据，请再试一次", error: true },
+    unavailable: { message: "这个地址不能跳转到 GitHub 登录，请再点一次「登录」", error: true },
+  },
+  en: {
+    ok: { message: "Signed in" },
+    denied: { message: "GitHub authorization was canceled", error: true },
+    state: { message: "Sign-in did not complete: the request expired or started in another browser. Please try again", error: true },
+    failed: { message: "Sign-in failed: GitHub did not return credentials. Please try again", error: true },
+    unavailable: { message: "Web sign-in is unavailable on this host. Click Sign in again to use device login", error: true },
+  },
 };
 
 /** This browser has seen the how-to once (closed it, or logged in from it). */
@@ -85,11 +102,13 @@ interface Toast extends ToastOptions {
 
 /** Global search overlay, help drawer, toasts and the keyboard shortcuts that open them. */
 export function UiProvider({
+  locale,
   ctx,
   readOnly,
   webLogin,
   children,
 }: {
+  locale: Locale;
   ctx: SearchContext;
   readOnly: boolean;
   /** This origin has the web login (worked out by the server from the request) */
@@ -106,6 +125,16 @@ export function UiProvider({
   const [account, setAccount] = useState<{ start: "login" | "device" | null; seq: number } | null>(null);
   const [guide, setGuide] = useState(false);
   const seq = useRef(0);
+
+  const setLocale = useCallback(
+    (next: Locale) => {
+      if (next === locale) return;
+      document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
+      document.documentElement.lang = next === "en" ? "en" : "zh-CN";
+      router.refresh();
+    },
+    [locale, router],
+  );
 
   const toast = useCallback((message: string, opts: ToastOptions = {}) => {
     const id = ++seq.current;
@@ -166,7 +195,7 @@ export function UiProvider({
   useEffect(() => {
     const url = new URL(window.location.href);
     const tab = url.searchParams.get("help");
-    const notice = LOGIN_NOTICES[url.searchParams.get("login") ?? ""];
+    const notice = LOGIN_NOTICES[locale][url.searchParams.get("login") ?? ""];
     const help = tab === "feedback" || tab === "project";
     if (!help && !notice) return;
     if (help) url.searchParams.delete("help");
@@ -175,7 +204,7 @@ export function UiProvider({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the query only exists in the browser URL
     if (help) openHelp(tab);
     if (notice) toast(notice.message, notice.error ? { kind: "error" } : undefined);
-  }, [pathname, openHelp, toast]);
+  }, [pathname, locale, openHelp, toast]);
 
   // `/` or Ctrl/Cmd+K anywhere; on a chart, any letter or digit starts a search with it
   useEffect(() => {
@@ -211,18 +240,21 @@ export function UiProvider({
     // adding keeps the search open for the next one, like TradingView's add-symbol dialog
     setBusy(true);
     setError(null);
-    const result = await addSymbol({ key: d.key, group: d.group, name: d.name !== d.key ? d.name : undefined, alias: d.query });
+    // Built-in dictionary symbols keep their canonical yaml name via addSymbol's fallback rather than writing a localized UI name
+    const saveName = wellKnown(d.key) ? undefined : d.name !== d.key ? d.name : undefined;
+    const result = await addSymbol({ key: d.key, group: d.group, name: saveName, alias: d.query });
     setBusy(false);
     if (!result.ok) {
       setError(result.error);
       return;
     }
-    toast(`已把 ${d.name} 加入「${d.group}」`, {
+    const groupShown = displayGroupName(d.group, locale);
+    toast(locale === "en" ? `Added ${d.name} to "${groupShown}"` : `已把 ${d.name} 加入「${d.group}」`, {
       action: {
-        label: "撤销",
+        label: locale === "en" ? "Undo" : "撤销",
         onClick: () => {
           void editWatchlist({ type: "removeSymbol", key: d.key }).then((r) => {
-            if (r.ok) toast(`已移除 ${d.name}`);
+            if (r.ok) toast(locale === "en" ? `Removed ${d.name}` : `已移除 ${d.name}`);
             else toast(r.error, { kind: "error" });
           });
         },
@@ -231,8 +263,8 @@ export function UiProvider({
   };
 
   const value = useMemo<UiValue>(
-    () => ({ searchCtx: ctx, openSearch, toast, openHelp: (tab?: HelpTab) => openHelp(tab), login, openNotify, openDevice, openGuide }),
-    [ctx, openSearch, toast, openHelp, login, openNotify, openDevice, openGuide],
+    () => ({ locale, setLocale, searchCtx: ctx, openSearch, toast, openHelp: (tab?: HelpTab) => openHelp(tab), login, openNotify, openDevice, openGuide }),
+    [locale, setLocale, ctx, openSearch, toast, openHelp, login, openNotify, openDevice, openGuide],
   );
 
   return (
@@ -244,7 +276,7 @@ export function UiProvider({
             className="w-full max-w-[600px] overflow-hidden rounded-lg border border-line bg-card shadow-xl"
             onMouseDown={(e) => e.stopPropagation()}
             role="dialog"
-            aria-label="搜索标的"
+            aria-label={locale === "en" ? "Search symbols" : "搜索标的"}
           >
             <SymbolSearch key={search.seq} mode={search.mode} ctx={ctx} readOnly={readOnly} initialQuery={search.query} busy={busy} error={error} onPick={(d) => void onPick(d)} onClose={closeSearch} />
           </div>
@@ -288,7 +320,7 @@ export function UiProvider({
                   {t.action.label}
                 </button>
               )}
-              <button onClick={() => setToasts((list) => list.filter((x) => x.id !== t.id))} className="opacity-70 hover:opacity-100" aria-label="关闭">
+              <button onClick={() => setToasts((list) => list.filter((x) => x.id !== t.id))} className="opacity-70 hover:opacity-100" aria-label={locale === "en" ? "Close" : "关闭"}>
                 ×
               </button>
             </div>
@@ -299,51 +331,77 @@ export function UiProvider({
   );
 }
 
-/** The header's search box: looks like an input, opens the overlay. */
+/** The header's search box: looks like an input on desktop, compact icon on narrow phones. */
 export function SearchTrigger() {
-  const { openSearch } = useUi();
+  const { locale, openSearch } = useUi();
   return (
     <button
       type="button"
       onClick={() => openSearch()}
-      className="flex h-[26px] w-full max-w-[320px] items-center gap-2 rounded border border-line bg-bg px-2 text-left text-xs text-muted hover:border-muted"
-      aria-label="搜索标的，快捷键 /"
+      className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded border border-line bg-bg text-xs text-muted hover:border-muted sm:w-full sm:max-w-[320px] sm:shrink sm:justify-start sm:gap-2 sm:px-2 sm:text-left"
+      aria-label={locale === "en" ? "Search symbols (shortcut /)" : "搜索标的，快捷键 /"}
+      title={locale === "en" ? "Search symbols · /" : "搜索标的 · /"}
     >
       <span aria-hidden>⌕</span>
-      <span className="flex-1 truncate">搜索标的 · 按 /</span>
+      <span className="hidden flex-1 truncate sm:inline">{locale === "en" ? "Search · /" : "搜索标的 · 按 /"}</span>
+    </button>
+  );
+}
+
+/** Compact header toggle between Chinese and English UI. */
+export function LocaleSwitcher() {
+  const { locale, setLocale } = useUi();
+  const next: Locale = locale === "zh" ? "en" : "zh";
+  const label = locale === "zh" ? "Switch to English" : "切换到中文";
+  return (
+    <button
+      type="button"
+      onClick={() => setLocale(next)}
+      className="flex h-[26px] shrink-0 items-center justify-center rounded px-1 font-mono text-[11px] text-muted hover:bg-fg/[0.07] hover:text-fg sm:px-1.5"
+      aria-label={label}
+      title={label}
+    >
+      {locale === "zh" ? (
+        "EN"
+      ) : (
+        <>
+          <span className="sm:hidden">中</span>
+          <span className="hidden sm:inline">中文</span>
+        </>
+      )}
     </button>
   );
 }
 
 /** The header's round "?" button: help, shortcuts and feedback. */
 export function HelpButton() {
-  const { openHelp } = useUi();
+  const { locale, openHelp } = useUi();
   return (
     <button
       type="button"
       onClick={() => openHelp()}
-      className="flex h-[26px] w-[26px] items-center justify-center rounded-full text-muted hover:bg-fg/[0.07] hover:text-fg"
-      aria-label="帮助与反馈，快捷键 ?"
-      title="帮助与反馈 · ?"
+      className="flex h-[26px] w-[22px] shrink-0 items-center justify-center rounded-full text-muted hover:bg-fg/[0.07] hover:text-fg sm:w-[26px]"
+      aria-label={locale === "en" ? "Help & feedback (shortcut ?)" : "帮助与反馈，快捷键 ?"}
+      title={locale === "en" ? "Help & feedback · ?" : "帮助与反馈 · ?"}
     >
       <IconHelp size={18} />
     </button>
   );
 }
 
-/** 登录 as a button anywhere (notes, review): the web login, or the account drawer's device flow. */
+/** Sign-in button anywhere (notes, review): the web login, or the account drawer's device flow. */
 export function LoginButton() {
-  const { login } = useUi();
+  const { locale, login } = useUi();
   return (
     <button type="button" onClick={login} className="btn btn-secondary">
-      登录
+      {locale === "en" ? "Sign in" : "登录"}
     </button>
   );
 }
 
-/** The header's identity on a shared instance: 登录, or the avatar and login with a menu. */
+/** The header's identity on a shared instance: Sign in, or the avatar and login with a menu. */
 export function Account({ user, enabled, owner = false }: { user: { login: string; avatarUrl: string } | null; enabled: boolean; owner?: boolean }) {
-  const { login, openNotify, openDevice } = useUi();
+  const { locale, login, openNotify, openDevice } = useUi();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -366,8 +424,8 @@ export function Account({ user, enabled, owner = false }: { user: { login: strin
 
   if (!user) {
     return enabled ? (
-      <button type="button" onClick={login} className="btn">
-        登录
+      <button type="button" onClick={login} className="btn max-sm:px-1.5 max-sm:text-[11px]">
+        {locale === "en" ? "Sign in" : "登录"}
       </button>
     ) : null;
   }
@@ -378,14 +436,22 @@ export function Account({ user, enabled, owner = false }: { user: { login: strin
   };
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu" aria-label={user.login} className="btn gap-1.5" title={`已登录为 ${user.login}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={user.login}
+        className="btn gap-1.5"
+        title={locale === "en" ? `Signed in as ${user.login}` : `已登录为 ${user.login}`}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- GitHub avatar, no optimisation wanted */}
         <img src={`${user.avatarUrl}${user.avatarUrl.includes("?") ? "&" : "?"}s=40`} alt="" width={18} height={18} className="rounded-full" />
         {/* narrow screens: the avatar alone, so the header never scrolls sideways */}
         <span className="hidden max-w-[10rem] truncate sm:inline">{user.login}</span>
       </button>
       {open && (
-        <div role="menu" aria-label="账号" className="menu mt-1">
+        <div role="menu" aria-label={locale === "en" ? "Account" : "账号"} className="menu mt-1">
           <button
             role="menuitem"
             onClick={() => {
@@ -394,7 +460,7 @@ export function Account({ user, enabled, owner = false }: { user: { login: strin
             }}
             className="menu-item"
           >
-            通知设置
+            {locale === "en" ? "Notifications" : "通知设置"}
           </button>
           <button
             role="menuitem"
@@ -404,7 +470,7 @@ export function Account({ user, enabled, owner = false }: { user: { login: strin
             }}
             className="menu-item"
           >
-            在其他设备上登录
+            {locale === "en" ? "Sign in on another device" : "在其他设备上登录"}
           </button>
           {owner && (
             <button
@@ -415,11 +481,11 @@ export function Account({ user, enabled, owner = false }: { user: { login: strin
               }}
               className="menu-item"
             >
-              使用情况
+              {locale === "en" ? "Usage" : "使用情况"}
             </button>
           )}
           <button role="menuitem" onClick={() => void logout()} className="menu-item">
-            退出
+            {locale === "en" ? "Sign out" : "退出"}
           </button>
         </div>
       )}

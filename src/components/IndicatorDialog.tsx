@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { INDICATORS, type IndicatorDef } from "@/indicators/catalog";
+import { INDICATORS, indicatorHint, indicatorLabel, type IndicatorDef } from "@/indicators/catalog";
 import { LINE_WIDTHS, type FormulaDef, type LineOverride } from "@/lib/config";
-import { TF_LABELS, type Timeframe } from "@/lib/symbols";
+import { tfName, type Timeframe } from "@/lib/symbols";
 import type { IndicatorLine } from "./chart-types";
 import { IconCheck, IconLineDash, IconPencil, IconSearch } from "./chart-icons";
 import { Dialog, Dropdown } from "./Dialog";
-import { DASHES, Swatches } from "./DrawingToolbar";
+import { DASHES, Swatches, dashLabel } from "./DrawingToolbar";
 import { FormulaEditor, type FormulaScope } from "./FormulaEditor";
+import { useLocale } from "./UiProvider";
 
 export interface FormulaStatus {
   def: FormulaDef;
@@ -28,16 +29,16 @@ interface IndicatorDialogProps {
   onToggle: (name: string) => void;
   onSaveFormula: (def: FormulaDef) => Promise<string | null>;
   onDeleteFormula: (id: string) => Promise<string | null>;
-  /** A saved formula's lines for its 样式 tab; null while it does not compile */
+  /** A saved formula's lines for its Style tab; null while it does not compile */
   linesOf: (def: FormulaDef) => IndicatorLine[] | null;
   styles: Record<string, LineOverride[]>;
-  /** Shown on the chart while the formula is being edited, saved only by 确定; null drops it */
+  /** Shown on the chart while the formula is being edited, saved only by OK; null drops it */
   onPreviewStyles: (id: string, lines: LineOverride[] | null) => void;
   onSaveStyles: (id: string, lines: LineOverride[] | null) => void;
   onClose: () => void;
 }
 
-/** TradingView's「指标」dialog: search, categories on the left, click a row to add (or remove) it. */
+/** Indicators dialog: search, categories on the left, click a row to add (or remove) it. */
 export function IndicatorDialog({
   enabled,
   hasBenchmark,
@@ -53,13 +54,15 @@ export function IndicatorDialog({
   onSaveStyles,
   onClose,
 }: IndicatorDialogProps) {
+  const locale = useLocale();
+  const en = locale === "en";
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<Category>(initialFormula ? "formula" : "builtin");
   const [editing, setEditing] = useState<FormulaDef | "new" | null>(initialFormula);
   const [tab, setTab] = useState<SettingsTab>("inputs");
   const q = query.trim().toLowerCase();
   const match = (...texts: string[]) => !q || texts.some((t) => t.toLowerCase().includes(q));
-  const builtins = INDICATORS.filter((d) => match(d.label, d.name, d.hint));
+  const builtins = INDICATORS.filter((d) => match(d.label, d.name, d.hint, indicatorLabel(d.name, "en"), indicatorHint(d.name, "en")));
   const mine = formulas.filter((f) => match(f.def.label, f.def.id, f.def.formula));
   // a search spans both categories, like TradingView's
   const showBuiltin = q ? builtins.length > 0 : category === "builtin";
@@ -68,7 +71,7 @@ export function IndicatorDialog({
   const row = "flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-fg/5 disabled:cursor-default disabled:opacity-45";
 
   if (editing) {
-    // a formula's inputs are its source; its lines have a 样式 tab once it is saved and compiles
+    // a formula's inputs are its source; its lines have a Style tab once it is saved and compiles
     const lines = editing === "new" ? null : linesOf(editing);
     // however the editor is left, a style not confirmed leaves the chart
     const leave = () => {
@@ -77,7 +80,7 @@ export function IndicatorDialog({
       setTab("inputs");
     };
     return (
-      <Dialog title={editing === "new" ? "新建公式" : `编辑公式 · ${editing.label}`} onClose={onClose} className="max-w-[760px]">
+      <Dialog title={editing === "new" ? (en ? "New formula" : "新建公式") : en ? `Edit formula · ${editing.label}` : `编辑公式 · ${editing.label}`} onClose={onClose} className="max-w-[760px]">
         {lines && editing !== "new" && <SettingsTabs tab={tab} onTab={setTab} />}
         {/* both tabs stay mounted, only hidden: an edit not saved yet is still there on the way back */}
         {lines && editing !== "new" && (
@@ -122,13 +125,13 @@ export function IndicatorDialog({
   }
 
   return (
-    <Dialog title="指标" onClose={onClose} className="max-w-[680px] min-h-[min(407px,84dvh)]">
+    <Dialog title={en ? "Indicators" : "指标"} onClose={onClose} className="max-w-[680px] min-h-[min(407px,84dvh)]">
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-4">
         <IconSearch className="text-muted" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索"
+          placeholder={en ? "Search" : "搜索"}
           autoFocus
           spellCheck={false}
           className="h-10 flex-1 bg-transparent text-sm outline-none"
@@ -138,8 +141,8 @@ export function IndicatorDialog({
         <nav className="hidden w-40 shrink-0 flex-col gap-0.5 border-r border-line p-2 text-[13px] sm:flex">
           {(
             [
-              ["builtin", "内置"],
-              ["formula", "我的公式"],
+              ["builtin", en ? "Built-in" : "内置"],
+              ["formula", en ? "My formulas" : "我的公式"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -160,19 +163,21 @@ export function IndicatorDialog({
           {!q && (
             <div className="seg mx-4 my-2 sm:hidden">
               <button type="button" aria-pressed={category === "builtin"} onClick={() => setCategory("builtin")}>
-                内置
+                {en ? "Built-in" : "内置"}
               </button>
               <button type="button" aria-pressed={category === "formula"} onClick={() => setCategory("formula")}>
-                我的公式
+                {en ? "My formulas" : "我的公式"}
               </button>
             </div>
           )}
           {showBuiltin && (
             <>
-              {q && <div className="px-4 pt-2 pb-1 text-[11px] text-muted">内置</div>}
+              {q && <div className="px-4 pt-2 pb-1 text-[11px] text-muted">{en ? "Built-in" : "内置"}</div>}
               {builtins.map((def) => {
                 const on = enabled.includes(def.name);
                 const unavailable = def.needsBenchmark && !hasBenchmark;
+                const label = indicatorLabel(def.name, locale);
+                const hint = indicatorHint(def.name, locale);
                 return (
                   <button
                     key={def.name}
@@ -180,14 +185,26 @@ export function IndicatorDialog({
                     disabled={unavailable}
                     onClick={() => onToggle(def.name)}
                     className={row}
-                    title={unavailable ? "需要在 hebi8.yaml 里给这个标的设置 bench" : on ? "已添加，点击移除" : "添加到图表"}
+                    title={
+                      unavailable
+                        ? en
+                          ? "Set `bench` for this symbol in hebi8.yaml first"
+                          : "需要在 hebi8.yaml 里给这个标的设置 bench"
+                        : on
+                          ? en
+                            ? "Added; click to remove"
+                            : "已添加，点击移除"
+                          : en
+                            ? "Add to chart"
+                            : "添加到图表"
+                    }
                   >
                     <span className="w-4 shrink-0 text-accent">{on && <IconCheck size={16} />}</span>
                     <span className="min-w-0 flex-1 truncate">
-                      {def.label}
-                      {def.label !== def.name && <span className="ml-2 font-mono text-[11px] text-muted">{def.name}</span>}
+                      {label}
+                      {label !== def.name && <span className="ml-2 font-mono text-[11px] text-muted">{def.name}</span>}
                     </span>
-                    <span className="hidden shrink-0 truncate text-[11px] text-muted sm:inline">{unavailable ? "需要基准" : def.hint}</span>
+                    <span className="hidden shrink-0 truncate text-[11px] text-muted sm:inline">{unavailable ? (en ? "Needs benchmark" : "需要基准") : hint}</span>
                   </button>
                 );
               })}
@@ -195,7 +212,7 @@ export function IndicatorDialog({
           )}
           {showMine && (
             <>
-              {q && <div className="px-4 pt-2 pb-1 text-[11px] text-muted">我的公式</div>}
+              {q && <div className="px-4 pt-2 pb-1 text-[11px] text-muted">{en ? "My formulas" : "我的公式"}</div>}
               {mine.map(({ def, error }) => {
                 const on = enabled.includes(def.id);
                 return (
@@ -206,23 +223,25 @@ export function IndicatorDialog({
                         <span className="mr-1 font-mono text-muted italic">ƒ</span>
                         {def.label}
                       </span>
-                      <span className={`hidden shrink-0 truncate font-mono text-[11px] sm:inline ${error ? "text-down" : "text-muted"}`}>{error ?? (def.pane === "main" ? "主图" : "副图")}</span>
+                      <span className={`hidden shrink-0 truncate font-mono text-[11px] sm:inline ${error ? "text-down" : "text-muted"}`}>
+                        {error ?? (def.pane === "main" ? (en ? "Main" : "主图") : en ? "Sub" : "副图")}
+                      </span>
                     </button>
-                    <button type="button" onClick={() => setEditing(def)} className="tb-btn mr-2 shrink-0" title="编辑公式" aria-label={`编辑 ${def.label}`}>
+                    <button type="button" onClick={() => setEditing(def)} className="tb-btn mr-2 shrink-0" title={en ? "Edit formula" : "编辑公式"} aria-label={en ? `Edit ${def.label}` : `编辑 ${def.label}`}>
                       <IconPencil size={16} />
                     </button>
                   </div>
                 );
               })}
               {!q && (
-                <button type="button" onClick={() => setEditing("new")} className={`${row} text-accent`} title="用公式定义自己的指标，保存在 hebi8.yaml">
+                <button type="button" onClick={() => setEditing("new")} className={`${row} text-accent`} title={en ? "Define a custom formula indicator saved in hebi8.yaml" : "用公式定义自己的指标，保存在 hebi8.yaml"}>
                   <span className="w-4 shrink-0 text-center">+</span>
-                  新建公式
+                  {en ? "New formula" : "新建公式"}
                 </button>
               )}
             </>
           )}
-          {q && builtins.length === 0 && mine.length === 0 && <div className="px-4 py-3 text-xs text-muted">没有匹配的指标</div>}
+          {q && builtins.length === 0 && mine.length === 0 && <div className="px-4 py-3 text-xs text-muted">{en ? "No matching indicators" : "没有匹配的指标"}</div>}
         </div>
       </div>
     </Dialog>
@@ -236,14 +255,15 @@ function parseParams(text: string): number[] | null {
 
 type SettingsTab = "inputs" | "style";
 
-/** TradingView's 输入 / 样式 tabs under a settings dialog's title. */
+/** Inputs / Style tabs under a settings dialog's title. */
 function SettingsTabs({ tab, onTab }: { tab: SettingsTab; onTab: (tab: SettingsTab) => void }) {
+  const en = useLocale() === "en";
   return (
-    <div role="tablist" aria-label="设置" className="flex h-9 shrink-0 items-stretch gap-1 border-b border-line px-3">
+    <div role="tablist" aria-label={en ? "Settings" : "设置"} className="flex h-9 shrink-0 items-stretch gap-1 border-b border-line px-3">
       {(
         [
-          ["inputs", "输入"],
-          ["style", "样式"],
+          ["inputs", en ? "Inputs" : "输入"],
+          ["style", en ? "Style" : "样式"],
         ] as const
       ).map(([id, label]) => (
         <button
@@ -261,9 +281,11 @@ function SettingsTabs({ tab, onTab }: { tab: SettingsTab; onTab: (tab: SettingsT
   );
 }
 
-/** TradingView's 样式 tab: a row per line the indicator draws, its colour and width in one menu and its line style in another. */
+/** Style tab: a row per line the indicator draws, its colour and width in one menu and its line style in another. */
 function StylePage({ lines, value, onChange }: { lines: IndicatorLine[]; value: LineOverride[]; onChange: (next: LineOverride[]) => void }) {
-  if (!lines.length) return <p className="text-muted">这个指标没有可设置样式的线。</p>;
+  const locale = useLocale();
+  const en = locale === "en";
+  if (!lines.length) return <p className="text-muted">{en ? "This indicator has no stylable lines." : "这个指标没有可设置样式的线。"}</p>;
   const set = (i: number, change: LineOverride) => {
     // lines beyond the ones drawn now (fewer periods than before) keep their styles
     const next = Array.from({ length: Math.max(value.length, lines.length) }, (_, j) => value[j] ?? {});
@@ -285,7 +307,7 @@ function StylePage({ lines, value, onChange }: { lines: IndicatorLine[]; value: 
                   <span className="w-full rounded-full" style={{ background: color, height: size + 1 }} />
                 </span>
               }
-              title={`${line.title} 颜色和线宽`}
+              title={en ? `${line.title} color & width` : `${line.title} 颜色和线宽`}
               className="tb-btn h-7 px-1.5"
               menuClassName="p-2"
             >
@@ -293,7 +315,7 @@ function StylePage({ lines, value, onChange }: { lines: IndicatorLine[]; value: 
                 <div className="flex flex-col gap-2">
                   <Swatches value={color} onPick={(c) => set(i, { color: c })} />
                   <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
-                    <span className="text-muted">线宽</span>
+                    <span className="text-muted">{en ? "Width" : "线宽"}</span>
                     <span className="flex gap-1">
                       {LINE_WIDTHS.map((w) => (
                         <button key={w} type="button" className="tb-btn h-7 px-2 text-xs" aria-pressed={w === size} onClick={() => set(i, { size: w })}>
@@ -305,7 +327,7 @@ function StylePage({ lines, value, onChange }: { lines: IndicatorLine[]; value: 
                 </div>
               )}
             </Dropdown>
-            <Dropdown label={<IconLineDash dash={dash} />} title={`${line.title} 线型`} className="tb-btn h-7 px-1.5" menuClassName="min-w-[7rem]">
+            <Dropdown label={<IconLineDash dash={dash} />} title={en ? `${line.title} line style` : `${line.title} 线型`} className="tb-btn h-7 px-1.5" menuClassName="min-w-[7rem]">
               {(close) =>
                 DASHES.map((d) => (
                   <button
@@ -319,7 +341,7 @@ function StylePage({ lines, value, onChange }: { lines: IndicatorLine[]; value: 
                       close();
                     }}
                   >
-                    <IconLineDash dash={d.dash} /> {d.label}
+                    <IconLineDash dash={d.dash} /> {dashLabel(d.dash, locale)}
                   </button>
                 ))
               }
@@ -327,13 +349,14 @@ function StylePage({ lines, value, onChange }: { lines: IndicatorLine[]; value: 
           </div>
         );
       })}
-      <p className="pt-1 text-[11px] text-muted">样式对所有周期生效。</p>
+      <p className="pt-1 text-[11px] text-muted">{en ? "Style applies to all timeframes." : "样式对所有周期生效。"}</p>
     </div>
   );
 }
 
-/** The 样式 tab of a formula, whose 输入 tab is the formula editor with its own buttons. */
+/** The Style tab of a formula, whose Inputs tab is the formula editor with its own buttons. */
 function StyleForm({ lines, value, onPreview, onSave, onClose }: { lines: IndicatorLine[]; value: LineOverride[]; onPreview: (next: LineOverride[]) => void; onSave: (next: LineOverride[] | null) => void; onClose: () => void }) {
+  const en = useLocale() === "en";
   const [draft, setDraft] = useState(value);
   return (
     <form
@@ -354,22 +377,22 @@ function StyleForm({ lines, value, onPreview, onSave, onClose }: { lines: Indica
       <div className="flex items-center gap-2 pt-1">
         {value.length > 0 && (
           <button type="button" onClick={() => onSave(null)} className="btn btn-secondary">
-            恢复默认
+            {en ? "Reset defaults" : "恢复默认"}
           </button>
         )}
         <span className="flex-1" />
         <button type="button" onClick={onClose} className="btn btn-secondary">
-          取消
+          {en ? "Cancel" : "取消"}
         </button>
         <button type="submit" className="btn btn-primary">
-          确定
+          {en ? "OK" : "确定"}
         </button>
       </div>
     </form>
   );
 }
 
-/** The settings dialog a legend row's gear opens: 输入 per timeframe, as before, and 样式 for every timeframe. */
+/** The settings dialog a legend row's gear opens: Inputs per timeframe, and Style for every timeframe. */
 export function ParamDialog({
   def,
   tf,
@@ -390,11 +413,13 @@ export function ParamDialog({
   linesFor: (params: number[]) => IndicatorLine[];
   styles: LineOverride[];
   onSave: (params: number[] | null) => void;
-  /** Shown on the chart while the dialog is open, saved only by 确定 */
+  /** Shown on the chart while the dialog is open, saved only by OK */
   onPreviewStyles: (lines: LineOverride[]) => void;
   onSaveStyles: (lines: LineOverride[] | null) => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+  const en = locale === "en";
   const [tab, setTab] = useState<SettingsTab>("inputs");
   const initial = value.join(", ");
   const [text, setText] = useState(initial);
@@ -404,15 +429,17 @@ export function ParamDialog({
   const cleared = Boolean(def.optionalParams) && !text.trim();
   const parsed = parseParams(text);
   const valid = noInputs || Boolean(parsed) || cleared;
+  const label = indicatorLabel(def.name, locale);
+  const hint = indicatorHint(def.name, locale);
   return (
-    <Dialog title={`${def.label} 设置`} onClose={onClose} className="max-w-[420px]">
+    <Dialog title={en ? `${label} settings` : `${label} 设置`} onClose={onClose} className="max-w-[420px]">
       <SettingsTabs tab={tab} onTab={setTab} />
       <form
         className="flex flex-col gap-3 p-4 text-xs"
         onSubmit={(e) => {
           e.preventDefault();
           if (!valid) return;
-          // only what was changed is saved: 确定 on the 样式 tab does not pin the periods
+          // only what was changed is saved: OK on the Style tab does not pin the periods
           if (!noInputs && text !== initial) onSave(cleared ? null : parsed);
           if (draft !== styles) onSaveStyles(draft);
           onClose();
@@ -420,7 +447,7 @@ export function ParamDialog({
       >
         {tab === "style" ? (
           <StylePage
-            // the periods typed on 输入, saved or not: five MAs have five rows
+            // the periods typed on Inputs, saved or not: five MAs have five rows
             lines={linesFor(cleared ? [] : (parsed ?? value))}
             value={draft}
             onChange={(next) => {
@@ -429,15 +456,17 @@ export function ParamDialog({
             }}
           />
         ) : noInputs ? (
-          <p className="text-muted">{def.hint}</p>
+          <p className="text-muted">{hint}</p>
         ) : (
           <>
             <label className="flex flex-col gap-1">
-              <span className="text-muted">{def.hint}</span>
+              <span className="text-muted">{hint}</span>
               <input value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} autoFocus aria-invalid={!valid} className="input h-8 font-mono text-[13px]" />
             </label>
             <p className="text-[11px] text-muted">
-              只对{TF_LABELS[tf]}线生效，其它周期各自保存{overridden ? "；当前为自定义值" : ""}。多个参数用逗号分隔。
+              {en
+                ? `Applies to ${tfName(tf, "en")} only; each timeframe is saved separately${overridden ? " (custom)" : ""}. Separate multiple values with commas.`
+                : `只对${tfName(tf, "zh")}生效，其它周期各自保存${overridden ? "；当前为自定义值" : ""}。多个参数用逗号分隔。`}
             </p>
           </>
         )}
@@ -445,7 +474,7 @@ export function ParamDialog({
           {(overridden || styles.length > 0) && (
             <button
               type="button"
-              title="参数和样式都回到默认"
+              title={en ? "Reset inputs and styles to defaults" : "参数和样式都回到默认"}
               onClick={() => {
                 if (overridden) onSave(null);
                 if (styles.length) onSaveStyles(null);
@@ -453,15 +482,15 @@ export function ParamDialog({
               }}
               className="btn btn-secondary"
             >
-              恢复默认
+              {en ? "Reset defaults" : "恢复默认"}
             </button>
           )}
           <span className="flex-1" />
           <button type="button" onClick={onClose} className="btn btn-secondary">
-            取消
+            {en ? "Cancel" : "取消"}
           </button>
           <button type="submit" disabled={!valid} className="btn btn-primary">
-            确定
+            {en ? "OK" : "确定"}
           </button>
         </div>
       </form>

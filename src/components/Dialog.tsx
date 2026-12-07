@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { IconClose } from "./chart-icons";
+import { useLocale } from "./UiProvider";
 import { useScrollLock } from "./use-scroll-lock";
 
 const FOCUSABLE =
@@ -21,6 +22,7 @@ function focusables(root: HTMLElement): HTMLElement[] {
  * page behind does not scroll while it is open, and Tab focus stays inside until it closes.
  */
 export function Dialog({ title, onClose, children, className = "max-w-[560px]" }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
+  const locale = useLocale();
   useScrollLock();
   const dialogRef = useRef<HTMLDivElement>(null);
   // capture the trigger before React commits any child `autoFocus` inside the dialog
@@ -83,7 +85,7 @@ export function Dialog({ title, onClose, children, className = "max-w-[560px]" }
       >
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-line pr-2 pl-4">
           <span className="text-sm font-medium">{title}</span>
-          <button type="button" onClick={onClose} className="tb-btn" aria-label="关闭" title="关闭 (Esc)">
+          <button type="button" onClick={onClose} className="tb-btn" aria-label={locale === "en" ? "Close" : "关闭"} title={locale === "en" ? "Close (Esc)" : "关闭 (Esc)"}>
             <IconClose />
           </button>
         </div>

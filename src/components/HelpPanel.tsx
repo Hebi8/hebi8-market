@@ -4,20 +4,21 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { APP_INFO, REPO_URL } from "@/lib/app-info";
 import { recentErrors } from "@/lib/client-errors";
-import { FEEDBACK_TYPES, feedbackContext, webIssueUrl, type FeedbackType, type PageInfo } from "@/lib/feedback";
+import { FEEDBACK_TYPES, feedbackContext, feedbackTypeLabel, webIssueUrl, type FeedbackType, type PageInfo } from "@/lib/feedback";
 import type { IssueSummary } from "@/lib/github";
 import type { HelpInfo } from "@/lib/help-info";
+import type { Locale } from "@/lib/i18n";
 import { getChartContext } from "@/lib/page-context";
 import { useLocalStorage } from "@/lib/use-local-storage";
 import { IconExternal } from "./chart-icons";
 import { Drawer, ExtLink, Section, useHelpInfo } from "./Drawer";
 import { AccountBlock, postJson } from "./GitHubLogin";
-import { useUi, type ToastOptions } from "./UiProvider";
+import { useLocale, useUi, type ToastOptions } from "./UiProvider";
 
-/** `project` is the 使用 tab (its id predates the rename and is in people's localStorage). */
+/** `project` is the Usage tab (its id predates the rename and is in people's localStorage). */
 export type HelpTab = "project" | "feedback";
 
-const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
+const SHORTCUTS_ZH: { group: string; rows: [string, string][] }[] = [
   {
     group: "全局",
     rows: [
@@ -53,6 +54,45 @@ const SHORTCUTS: { group: string; rows: [string, string][] }[] = [
   },
   { group: "反馈", rows: [["Ctrl/Cmd+Enter", "提交"]] },
 ];
+
+const SHORTCUTS_EN: { group: string; rows: [string, string][] }[] = [
+  {
+    group: "Global",
+    rows: [
+      ["/  ·  Ctrl/Cmd+K", "Open search"],
+      ["?", "Toggle help"],
+      ["↑ ↓  Enter", "Navigate search, open chart"],
+      ["Shift+Enter  Tab", "Add to watchlist, switch group"],
+      ["Esc", "Close search, dialogs, menus, and this panel"],
+      ["Ctrl/Cmd+S", "Save notes / review immediately"],
+    ],
+  },
+  {
+    group: "Chart",
+    rows: [
+      ["Letter / Digit", "Open search with that character"],
+      ["← →", "Scroll older / newer"],
+      ["↑ ↓", "Zoom in / out"],
+      ["Space  ·  Shift+Space", "Next / previous symbol in watchlist"],
+      ["Alt+T", "Trend line"],
+      ["Alt+H", "Horizontal line"],
+      ["Alt+J", "Horizontal ray"],
+      ["Alt+V", "Vertical line"],
+      ["Alt+F", "Fib retracement"],
+      ["Shift+Click", "Measure: change %, bars, volume (click again to pin; click or Esc to clear)"],
+      ["Delete  ·  Backspace", "Delete selected drawing"],
+      ["Ctrl/Cmd+Z  ·  Ctrl/Cmd+Y", "Undo / redo drawing edits"],
+      ["Alt+A", "New alert (right-click chart to add at price)"],
+      ["Alt+R", "Reset chart view"],
+      ["Ctrl/Cmd+Alt+S", "Download chart image"],
+      ["Alt+S", "Copy chart link"],
+      ["Esc", "Exit drawing, close dialogs"],
+    ],
+  },
+  { group: "Feedback", rows: [["Ctrl/Cmd+Enter", "Submit"]] },
+];
+
+const shortcuts = (locale: Locale) => (locale === "en" ? SHORTCUTS_EN : SHORTCUTS_ZH);
 
 /** Everything attached under 页面信息; collected in the browser at the moment the form opens. */
 function collectPageInfo(): PageInfo {
@@ -117,6 +157,8 @@ export function HelpPanel({
   onClose: () => void;
   toast: (message: string, opts?: ToastOptions) => void;
 }) {
+  const locale = useLocale();
+  const en = locale === "en";
   const [storedTab, setStoredTab] = useLocalStorage<HelpTab>("hebi8:help:tab", "project");
   const [override, setOverride] = useState<HelpTab | null>(initialTab);
   const [notice, setNotice] = useState(initialNotice);
@@ -133,11 +175,11 @@ export function HelpPanel({
   const { info, error, reload } = useHelpInfo();
 
   const tabs = (
-    <div role="tablist" aria-label="帮助" className="flex h-full items-stretch gap-1">
+    <div role="tablist" aria-label={en ? "Help" : "帮助"} className="flex h-full items-stretch gap-1">
       {(
         [
-          ["project", "使用"],
-          ["feedback", "反馈"],
+          ["project", en ? "Usage" : "使用"],
+          ["feedback", en ? "Feedback" : "反馈"],
         ] as const
       ).map(([id, label]) => (
         <button
@@ -155,13 +197,13 @@ export function HelpPanel({
   );
 
   return (
-    <Drawer label="帮助与反馈" header={tabs} onClose={onClose}>
+    <Drawer label={en ? "Help & Feedback" : "帮助与反馈"} header={tabs} onClose={onClose}>
       <div role="tabpanel">
         {tab === "project" ? (
           <UsageTab />
         ) : (
           <>
-            {error && <p className="mb-3 text-down">读取失败：{error}</p>}
+            {error && <p className="mb-3 text-down">{en ? `Failed to load: ${error}` : `读取失败：${error}`}</p>}
             <FeedbackTab info={info} notice={notice} setNotice={setNotice} reload={reload} toast={toast} />
           </>
         )}
@@ -172,38 +214,46 @@ export function HelpPanel({
 
 /** What someone using the app needs: the how-to, the keys, and where the docs and privacy notice are. */
 function UsageTab() {
+  const locale = useLocale();
+  const en = locale === "en";
   const { openGuide } = useUi();
   return (
     <>
-      <Section title="怎么用">
-        <p className="leading-relaxed text-muted">扫描总览，深看图表，在复盘页写下这周的想法。</p>
+      <Section title={en ? "How to use" : "怎么用"}>
+        <p className="leading-relaxed text-muted">
+          {en ? "Scan the overview, inspect charts in depth, and write your weekly thoughts in Review." : "扫描总览，深看图表，在复盘页写下这周的想法。"}
+        </p>
         <button type="button" onClick={openGuide} className="btn btn-secondary mt-2">
-          打开三步引导
+          {en ? "Open 3-step guide" : "打开三步引导"}
         </button>
       </Section>
 
       {/* a touch screen has no keys to press: one line instead of the table */}
-      <Section title="快捷键（焦点在输入框里时不响应，Esc 除外）" className="pointer-coarse:hidden">
+      <Section title={en ? "Shortcuts (inactive inside text inputs, except Esc)" : "快捷键（焦点在输入框里时不响应，Esc 除外）"} className="pointer-coarse:hidden">
         <table className="w-full">
           <tbody>
-            {SHORTCUTS.map(({ group, rows }) => (
+            {shortcuts(locale).map(({ group, rows }) => (
               <ShortcutGroup key={group} group={group} rows={rows} />
             ))}
           </tbody>
         </table>
       </Section>
-      <Section title="快捷键" className="hidden pointer-coarse:block">
-        <p className="leading-relaxed text-muted">接上键盘就能用快捷键，比如 / 搜索、? 打开帮助；完整列表在电脑上打开这里查看。</p>
+      <Section title={en ? "Shortcuts" : "快捷键"} className="hidden pointer-coarse:block">
+        <p className="leading-relaxed text-muted">
+          {en
+            ? "Connect a keyboard to use shortcuts such as / to search and ? to open help; open this panel on a desktop for the full list."
+            : "接上键盘就能用快捷键，比如 / 搜索、? 打开帮助；完整列表在电脑上打开这里查看。"}
+        </p>
       </Section>
 
-      <Section title="更多">
+      <Section title={en ? "More" : "更多"}>
         <ul className="space-y-1">
           <li>
-            <ExtLink href={REPO_URL}>项目文档</ExtLink>
+            <ExtLink href={REPO_URL}>{en ? "Project docs" : "项目文档"}</ExtLink>
           </li>
           <li>
             <Link href="/privacy" className="text-accent hover:underline">
-              隐私说明
+              {en ? "Privacy" : "隐私说明"}
             </Link>
           </li>
         </ul>
@@ -245,9 +295,10 @@ function FeedbackTab({
   reload: () => Promise<void>;
   toast: (message: string, opts?: ToastOptions) => void;
 }) {
+  const en = useLocale() === "en";
   const [issuesVersion, setIssuesVersion] = useState(0);
 
-  if (!info) return <p className="text-muted">读取中…</p>;
+  if (!info) return <p className="text-muted">{en ? "Loading..." : "读取中…"}</p>;
   const gh = info.github;
 
   return (
@@ -255,9 +306,11 @@ function FeedbackTab({
       {notice && <p className="mb-3 rounded border border-down/40 px-2 py-1.5 text-down">{notice}</p>}
       {!gh.enabled ? (
         <div className="mb-3 rounded border border-line px-3 py-2 leading-relaxed">
-          <p className="mb-1 font-medium">反馈未启用</p>
+          <p className="mb-1 font-medium">{en ? "In-app feedback unavailable" : "反馈未启用"}</p>
           <p className="text-muted">
-            这台 hebi8/market 不能在应用里直接提交。填好下面的内容，点「在 GitHub 网页上提交」，会在 github.com 打开预填好的 issue。
+            {en
+              ? 'This hebi8/market instance cannot submit directly from the app. Fill in the form below and click "Submit on GitHub" to open a pre-filled issue on github.com.'
+              : "这台 hebi8/market 不能在应用里直接提交。填好下面的内容，点「在 GitHub 网页上提交」，会在 github.com 打开预填好的 issue。"}
           </p>
         </div>
       ) : (
@@ -273,12 +326,19 @@ function FeedbackTab({
           reload={reload}
           toast={toast}
           intro={
-            <>
-              用你的 GitHub 账号登录，反馈会以你的名义提交到 <span className="font-mono">{gh.feedbackRepo}</span>。
-              {info.shared && "共用这台 hebi8/market 时，登录后用的是你自己的自选、笔记和通知。"}
-            </>
+            en ? (
+              <>
+                Sign in with your GitHub account to submit feedback under your name to <span className="font-mono">{gh.feedbackRepo}</span>.
+                {info.shared && " On a shared instance, signing in also gives you your own watchlist, notes, and notifications."}
+              </>
+            ) : (
+              <>
+                用你的 GitHub 账号登录，反馈会以你的名义提交到 <span className="font-mono">{gh.feedbackRepo}</span>。
+                {info.shared && "共用这台 hebi8/market 时，登录后用的是你自己的自选、笔记和通知。"}
+              </>
+            )
           }
-          aside="不想登录也可以在 GitHub 网页上提交（表单下方）"
+          aside={en ? "Or submit on GitHub without signing in (below)" : "不想登录也可以在 GitHub 网页上提交（表单下方）"}
         />
       )}
       <FeedbackForm
@@ -304,13 +364,15 @@ function FeedbackForm({
   onLoggedOut,
 }: {
   info: HelpInfo;
-  /** Logged in with a GitHub token and a configured App: 提交 creates the issue; otherwise only the github.com form */
+  /** Logged in with a GitHub token and a configured App: Submit creates the issue; otherwise only the github.com form */
   canSubmit: boolean;
   toast: (message: string, opts?: ToastOptions) => void;
   onSubmitted: () => void;
   /** The server dropped the session (401): show why above the login button */
   onLoggedOut: (message: string) => void;
 }) {
+  const locale = useLocale();
+  const en = locale === "en";
   const repo = info.github.feedbackRepo;
   const [type, setType] = useState<FeedbackType>(draft.type);
   const [title, setTitle] = useState(draft.title);
@@ -318,7 +380,7 @@ function FeedbackForm({
   const [attach, setAttach] = useState(draft.attach);
   const [autoFix, setAutoFix] = useState(draft.autoFix);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; webFallback: boolean } | null>(null);
+  const [error, setError] = useState<{ message: string; webFallback: boolean; emptyTitle?: boolean } | null>(null);
   const [snapshot, setSnapshot] = useState(0);
 
   useEffect(() => {
@@ -340,7 +402,7 @@ function FeedbackForm({
       return;
     }
     if (!title.trim()) {
-      setError({ message: "标题不能为空", webFallback: false });
+      setError({ message: en ? "Title is required" : "标题不能为空", webFallback: false, emptyTitle: true });
       return;
     }
     setBusy(true);
@@ -349,19 +411,22 @@ function FeedbackForm({
       const res = await postJson("/api/github/issues", { type, title, description, context, autoFix });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const message = json.error ?? `提交失败：HTTP ${res.status}`;
+        const message = json.error ?? (en ? `Submit failed: HTTP ${res.status}` : `提交失败：HTTP ${res.status}`);
         if (res.status === 401) onLoggedOut(message);
         else setError({ message, webFallback: Boolean(json.webFallback) });
         return;
       }
-      toast(`已提交 #${json.number}`, { href: json.html_url });
+      toast(en ? `Submitted #${json.number}` : `已提交 #${json.number}`, { href: json.html_url });
       setTitle("");
       setDescription("");
       setAutoFix(false);
       setSnapshot((n) => n + 1);
       onSubmitted();
     } catch (err) {
-      setError({ message: `提交失败：${err instanceof Error ? err.message : String(err)}`, webFallback: true });
+      setError({
+        message: en ? `Submit failed: ${err instanceof Error ? err.message : String(err)}` : `提交失败：${err instanceof Error ? err.message : String(err)}`,
+        webFallback: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -369,7 +434,7 @@ function FeedbackForm({
 
   const webLink = (primary: boolean) => (
     <a href={webUrl} target="_blank" rel="noreferrer" className={`btn ${primary ? "btn-primary" : "btn-secondary"} inline-flex items-center gap-1`} data-testid="web-fallback">
-      在 GitHub 网页上提交
+      {en ? "Submit on GitHub" : "在 GitHub 网页上提交"}
       <IconExternal size={12} />
     </a>
   );
@@ -388,42 +453,46 @@ function FeedbackForm({
       }}
       className="flex flex-col gap-2.5"
     >
-      <div className="seg self-start" role="group" aria-label="类型">
+      <div className="seg self-start" role="group" aria-label={en ? "Type" : "类型"}>
         {FEEDBACK_TYPES.map((t) => (
           <button key={t.id} type="button" aria-pressed={type === t.id} onClick={() => setType(t.id)}>
-            {t.label}
+            {feedbackTypeLabel(t.id, locale)}
           </button>
         ))}
       </div>
       <input
         className="input w-full"
-        placeholder="标题（必填）"
+        placeholder={en ? "Title (required)" : "标题（必填）"}
         value={title}
         maxLength={200}
         onChange={(e) => setTitle(e.target.value)}
-        aria-label="标题"
-        aria-invalid={error?.message === "标题不能为空" ? true : undefined}
+        aria-label={en ? "Title" : "标题"}
+        aria-invalid={error?.emptyTitle ? true : undefined}
       />
       <textarea
         className="input h-32 w-full resize-y py-1.5 leading-relaxed"
-        placeholder="发生了什么？期望是什么？（支持 markdown）"
+        placeholder={en ? "What happened? What did you expect? (Markdown supported)" : "发生了什么？期望是什么？（支持 markdown）"}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        aria-label="描述"
+        aria-label={en ? "Description" : "描述"}
       />
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} />
-        附带页面信息
+        {en ? "Include page info" : "附带页面信息"}
       </label>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={autoFix} onChange={(e) => setAutoFix(e.target.checked)} />
-        可以自动修复
-        <span className="text-muted">（仓库成员提的会加 auto-fix-ok）</span>
+        {en ? "Allow auto-fix" : "可以自动修复"}
+        <span className="text-muted">{en ? "(adds auto-fix-ok for repo members)" : "（仓库成员提的会加 auto-fix-ok）"}</span>
       </label>
       <details className="rounded border border-line">
         <summary className="cursor-pointer px-2 py-1 text-muted">
-          预览将附带的信息
-          {attach ? `${context.chart ? ` · ${context.chart.symbol}` : ""} · ${context.errors?.length ?? 0} 条前端错误` : " · 只有类型和自动修复"}
+          {en ? "Preview attached info" : "预览将附带的信息"}
+          {attach
+            ? `${context.chart ? ` · ${context.chart.symbol}` : ""} · ${en ? `${context.errors?.length ?? 0} client errors` : `${context.errors?.length ?? 0} 条前端错误`}`
+            : en
+              ? " · Type and auto-fix only"
+              : " · 只有类型和自动修复"}
         </summary>
         <pre className="max-h-60 overflow-auto border-t border-line px-2 py-1.5 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap">
           {JSON.stringify(context, null, 2)}
@@ -439,12 +508,20 @@ function FeedbackForm({
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? "提交中…" : "提交"}
+              {busy ? (en ? "Submitting..." : "提交中…") : en ? "Submit" : "提交"}
             </button>
             <span className="text-[11px] text-muted">Ctrl/Cmd+Enter</span>
           </div>
           <p className="text-[11px] text-muted">
-            以你的 GitHub 账号提交到 <span className="font-mono">{repo}</span>
+            {en ? (
+              <>
+                Submitted under your GitHub account to <span className="font-mono">{repo}</span>
+              </>
+            ) : (
+              <>
+                以你的 GitHub 账号提交到 <span className="font-mono">{repo}</span>
+              </>
+            )}
           </p>
         </div>
       ) : (
@@ -454,7 +531,7 @@ function FeedbackForm({
             <span className="text-[11px] text-muted">Ctrl/Cmd+Enter</span>
           </div>
           <p className="text-[11px] text-muted">
-            在 github.com 打开预填好的 issue（{repo}），确认后在那里提交
+            {en ? `Opens a pre-filled issue on github.com (${repo}) to review and submit` : `在 github.com 打开预填好的 issue（${repo}），确认后在那里提交`}
           </p>
         </div>
       )}
@@ -464,6 +541,7 @@ function FeedbackForm({
 
 /** The latest from-app issues (the server caches them 60 s). */
 function RecentIssues({ issuesUrl }: { issuesUrl: string }) {
+  const en = useLocale() === "en";
   const [issues, setIssues] = useState<IssueSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -486,18 +564,20 @@ function RecentIssues({ issuesUrl }: { issuesUrl: string }) {
 
   return (
     <section className="mt-5">
-      <h3 className="mb-1.5 text-[11px] font-medium text-muted">最近的应用内反馈</h3>
+      <h3 className="mb-1.5 text-[11px] font-medium text-muted">{en ? "Recent in-app feedback" : "最近的应用内反馈"}</h3>
       {error ? (
         <p className="text-down">{error}</p>
       ) : !issues ? (
-        <p className="text-muted">读取中…</p>
+        <p className="text-muted">{en ? "Loading..." : "读取中…"}</p>
       ) : issues.length === 0 ? (
-        <p className="text-muted">还没有</p>
+        <p className="text-muted">{en ? "None yet" : "还没有"}</p>
       ) : (
         <ul className="space-y-1">
           {issues.map((i) => (
             <li key={i.number} className="flex items-baseline gap-2">
-              <span className={`shrink-0 text-[11px] ${i.state === "open" ? "text-up" : "text-muted"}`}>{i.state === "open" ? "开" : "关"}</span>
+              <span className={`shrink-0 text-[11px] ${i.state === "open" ? "text-up" : "text-muted"}`}>
+                {i.state === "open" ? (en ? "Open" : "开") : en ? "Closed" : "关"}
+              </span>
               <a href={i.html_url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:underline" title={i.title}>
                 {i.title}
               </a>
@@ -507,7 +587,7 @@ function RecentIssues({ issuesUrl }: { issuesUrl: string }) {
         </ul>
       )}
       <p className="mt-2">
-        <ExtLink href={issuesUrl}>全部</ExtLink>
+        <ExtLink href={issuesUrl}>{en ? "View all" : "全部"}</ExtLink>
       </p>
     </section>
   );

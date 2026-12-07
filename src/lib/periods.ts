@@ -1,4 +1,6 @@
 /** Change periods the overview can show; the user picks which ones. */
+import type { Locale } from "./i18n";
+
 export const CHANGE_PERIODS = [
   { key: "1W", label: "1周", days: 7 },
   { key: "1M", label: "1月", days: 30 },
@@ -13,3 +15,9 @@ export type ChangePeriod = (typeof CHANGE_PERIODS)[number]["key"];
 
 export const DEFAULT_PERIODS: ChangePeriod[] = ["1W", "1M", "1Y"];
 export const MAX_PERIODS = 4;
+
+const PERIOD_LABELS_ZH: Record<ChangePeriod, string> = Object.fromEntries(CHANGE_PERIODS.map((p) => [p.key, p.label])) as Record<ChangePeriod, string>;
+
+export function periodLabel(period: ChangePeriod, locale: Locale = "zh"): string {
+  return locale === "en" ? period : PERIOD_LABELS_ZH[period];
+}

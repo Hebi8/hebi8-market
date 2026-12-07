@@ -5,6 +5,8 @@
  * the chart's side panel share them.
  */
 
+import { displayGroupName, type Locale } from "./i18n";
+
 export interface ListGroup<T extends { key: string }> {
   name: string;
   items: T[];
@@ -65,29 +67,35 @@ export function mergeTarget<T extends { key: string }>(groups: ListGroup<T>[], n
 }
 
 /** Why an edit cannot be made, as the person reads it; null when it can. Removing a symbol that is not there is fine: nothing happens. */
-export function opError<T extends { key: string }>(groups: ListGroup<T>[], raw: WatchlistOp): string | null {
+export function opError<T extends { key: string }>(groups: ListGroup<T>[], raw: WatchlistOp, locale: Locale = "zh"): string | null {
+  const en = locale === "en";
   const op = clean(raw);
   const has = (name: string) => groups.some((g) => g.name === name);
-  const missing = (name: string) => `没有「${name}」这个分组`;
+  const shown = (name: string) => displayGroupName(name, locale);
+  const missing = (name: string) => (en ? `Group "${shown(name)}" not found` : `没有「${name}」这个分组`);
   switch (op.type) {
     case "moveSymbol":
-      if (!op.group) return "请选择分组";
-      return groups.some((g) => g.items.some((i) => i.key === op.key)) ? null : `${op.key} 不在自选里`;
+      if (!op.group) return en ? "Choose a group" : "请选择分组";
+      return groups.some((g) => g.items.some((i) => i.key === op.key)) ? null : en ? `${op.key} is not in the watchlist` : `${op.key} 不在自选里`;
     case "removeSymbol":
       return null;
     case "moveGroup":
       return has(op.name) ? null : missing(op.name);
     case "addGroup":
-      if (!op.name) return "分组名不能为空";
-      return has(op.name) ? `已经有「${op.name}」分组了` : null;
+      if (!op.name) return en ? "Group name cannot be empty" : "分组名不能为空";
+      return has(op.name) ? (en ? `Group "${shown(op.name)}" already exists` : `已经有「${op.name}」分组了`) : null;
     case "renameGroup":
-      if (!op.next) return "分组名不能为空";
+      if (!op.next) return en ? "Group name cannot be empty" : "分组名不能为空";
       if (!has(op.name)) return missing(op.name);
-      return op.next !== op.name && has(op.next) ? `已经有「${op.next}」分组了` : null;
+      return op.next !== op.name && has(op.next) ? (en ? `Group "${shown(op.next)}" already exists` : `已经有「${op.next}」分组了`) : null;
     case "deleteGroup": {
       const group = groups.find((g) => g.name === op.name);
       if (!group) return missing(op.name);
-      return group.items.length > 0 && mergeTarget(groups, op.name) === null ? "这是唯一的分组，先移除里面的标的" : null;
+      return group.items.length > 0 && mergeTarget(groups, op.name) === null
+        ? en
+          ? "This is the only group; remove its symbols first"
+          : "这是唯一的分组，先移除里面的标的"
+        : null;
     }
   }
 }

@@ -3,6 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import os from "node:os";
+import type { Locale } from "./i18n";
 
 const blocked = new BlockList();
 for (const [address, prefix] of [
@@ -38,35 +39,41 @@ export function isPublicAddress(address: string): boolean {
 
 const hostname = (url: URL) => url.hostname.replace(/^\[|\]$/g, "");
 
-async function publicAddresses(host: string, where: string) {
+async function publicAddresses(host: string, where: string, locale: Locale = "zh") {
+  const en = locale === "en";
   const family = isIP(host);
-  const addresses = family ? [{ address: host, family }] : await dns.lookup(host, { all: true }).catch(() => {
-    throw new Error(`${where} 无法解析`);
-  });
-  if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) throw new Error(`${where}必须是公网地址`);
+  const addresses = family
+    ? [{ address: host, family }]
+    : await dns.lookup(host, { all: true }).catch(() => {
+        throw new Error(en ? `${where} could not be resolved` : `${where} 无法解析`);
+      });
+  if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) {
+    throw new Error(en ? `${where} must point to a public address` : `${where}必须是公网地址`);
+  }
   return addresses;
 }
 
 /** Save-time check; delivery resolves again inside the connection's lookup. */
-export async function requirePublicUrl(value: string, where: string): Promise<void> {
-  await publicAddresses(hostname(new URL(value)), where);
+export async function requirePublicUrl(value: string, where: string, locale: Locale = "zh"): Promise<void> {
+  await publicAddresses(hostname(new URL(value)), where, locale);
 }
 
-const publicLookup: LookupFunction = (host, options, callback) => {
-  publicAddresses(host, "通知地址").then(
-    (addresses) => options.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family),
+const makePublicLookup = (where: string, locale: Locale): LookupFunction => (host, options, callback) => {
+  publicAddresses(host, where, locale).then(
+    (addresses) => (options.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family)),
     (error) => callback(error, "", 0),
   );
 };
 
 /** A fresh connection using only checked addresses; redirects and response bodies are not consumed. */
-export async function publicPost(value: string, headers: http.OutgoingHttpHeaders, body: string | Uint8Array, signal: AbortSignal): Promise<number> {
+export async function publicPost(value: string, headers: http.OutgoingHttpHeaders, body: string | Uint8Array, signal: AbortSignal, locale: Locale = "zh"): Promise<number> {
   const url = new URL(value);
   const host = hostname(url);
+  const where = locale === "en" ? "Notification URL" : "通知地址";
   // Node skips lookup for IP literals.
-  if (isIP(host)) await publicAddresses(host, "通知地址");
+  if (isIP(host)) await publicAddresses(host, where, locale);
   return new Promise((resolve, reject) => {
-    const req = (url.protocol === "https:" ? https : http).request(url, { method: "POST", headers, signal, lookup: publicLookup, agent: false }, (res) => {
+    const req = (url.protocol === "https:" ? https : http).request(url, { method: "POST", headers, signal, lookup: makePublicLookup(where, locale), agent: false }, (res) => {
       resolve(res.statusCode!);
       res.destroy();
     });

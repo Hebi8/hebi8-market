@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import type { Locale } from "@/lib/i18n";
 import { IconClose } from "./chart-icons";
+import { useLocale } from "./UiProvider";
 
 /** Small looping pictures of each step; pure CSS (globals.css `.guide-*`), still under reduced motion. */
 function ScanPicture() {
@@ -82,31 +84,52 @@ function JournalPicture() {
   );
 }
 
-const STEPS: { title: string; text: string; picture: ReactNode }[] = [
-  {
-    title: "扫描：这周变了什么",
-    text: "总览把自选按组排成一张表：各周期涨跌、离高点多远，以及你自己建的警报，用你起的名字显示。带蓝点的是本周新触发的，先看这些。",
-    picture: <ScanPicture />,
-  },
-  {
-    title: "深看：挑几只点进去",
-    text: "点一行打开周线图，画线、加指标、和别的标的对比，操作和 TradingView 一样。右侧写这只的笔记，也可以在价格上设警报。",
-    picture: <ChartPicture />,
-  },
-  {
-    title: "记录：写下这周的判断",
-    text: "在「复盘」写本周日志，旁边摆着上周写的和本周触发的警报。下周打开时，先看看上周是怎么想的。",
-    picture: <JournalPicture />,
-  },
-];
+const STEPS: Record<Locale, { title: string; text: string; picture: ReactNode }[]> = {
+  zh: [
+    {
+      title: "扫描：这周变了什么",
+      text: "总览把自选按组排成一张表：各周期涨跌、离高点多远，以及你自己建的警报，用你起的名字显示。带蓝点的是本周新触发的，先看这些。",
+      picture: <ScanPicture />,
+    },
+    {
+      title: "深看：挑几只点进去",
+      text: "点一行打开周线图，画线、加指标、和别的标的对比，操作和 TradingView 一样。右侧写这只的笔记，也可以在价格上设警报。",
+      picture: <ChartPicture />,
+    },
+    {
+      title: "记录：写下这周的判断",
+      text: "在「复盘」写本周日志，旁边摆着上周写的和本周触发的警报。下周打开时，先看看上周是怎么想的。",
+      picture: <JournalPicture />,
+    },
+  ],
+  en: [
+    {
+      title: "Scan: What changed this week",
+      text: "Overview groups your watchlist into one table: returns across periods, distance from all-time high, and your own alerts by name. Blue dots mark alerts triggered this week — check those first.",
+      picture: <ScanPicture />,
+    },
+    {
+      title: "Inspect: Open the charts that matter",
+      text: "Click any row for a weekly chart with drawings, indicators, and comparisons that feel like TradingView. Keep notes in the side panel or set price alerts right on the chart.",
+      picture: <ChartPicture />,
+    },
+    {
+      title: "Review: Write down this week's view",
+      text: "Log your thoughts in Review alongside last week's journal and this week's triggered alerts. Next week, start by reading what you expected last week.",
+      picture: <JournalPicture />,
+    },
+  ],
+};
 
 /**
- * The how-to on first visit (and from 帮助): three steps with a looping picture each. A visitor's last
- * step ends in 登录, since everything after scanning needs a vault of one's own.
+ * The how-to on first visit (and from Help): three steps with a looping picture each. A visitor's
+ * last step ends in Sign in, since everything after scanning needs a vault of one's own.
  */
 export function Guide({ visitor, onClose, onLogin }: { visitor: boolean; onClose: () => void; onLogin: () => void }) {
+  const locale = useLocale();
+  const steps = STEPS[locale];
   const [step, setStep] = useState(0);
-  const last = step === STEPS.length - 1;
+  const last = step === steps.length - 1;
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -119,11 +142,11 @@ export function Guide({ visitor, onClose, onLogin }: { visitor: boolean; onClose
   const onKeyDown = (e: ReactKeyboardEvent) => {
     e.stopPropagation();
     if (e.key === "Escape") onClose();
-    else if (e.key === "ArrowRight") setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    else if (e.key === "ArrowRight") setStep((s) => Math.min(s + 1, steps.length - 1));
     else if (e.key === "ArrowLeft") setStep((s) => Math.max(s - 1, 0));
   };
 
-  const s = STEPS[step];
+  const s = steps[step];
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-3" onMouseDown={onClose}>
       <div
@@ -131,16 +154,16 @@ export function Guide({ visitor, onClose, onLogin }: { visitor: boolean; onClose
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label="怎么用"
+        aria-label={locale === "en" ? "Quick guide" : "怎么用"}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
         className="guide-panel w-full max-w-[460px] overflow-hidden rounded-xl border border-line bg-card shadow-xl"
       >
         <div className="flex h-11 items-center justify-between pr-2 pl-5">
           <span className="font-mono text-[11px] text-muted">
-            第 {step + 1} 步 / 共 {STEPS.length} 步
+            {locale === "en" ? `Step ${step + 1} of ${steps.length}` : `第 ${step + 1} 步 / 共 ${steps.length} 步`}
           </span>
-          <button type="button" onClick={onClose} className="tb-btn" aria-label="关闭" title="关闭 (Esc)">
+          <button type="button" onClick={onClose} className="tb-btn" aria-label={locale === "en" ? "Close" : "关闭"} title={locale === "en" ? "Close (Esc)" : "关闭 (Esc)"}>
             <IconClose />
           </button>
         </div>
@@ -153,14 +176,14 @@ export function Guide({ visitor, onClose, onLogin }: { visitor: boolean; onClose
           </div>
         </div>
         <div className="flex items-center gap-3 px-5 pt-2 pb-5">
-          <div className="flex gap-1.5" role="tablist" aria-label="步骤">
-            {STEPS.map((x, i) => (
+          <div className="flex gap-1.5" role="tablist" aria-label={locale === "en" ? "Steps" : "步骤"}>
+            {steps.map((x, i) => (
               <button
                 key={x.title}
                 type="button"
                 role="tab"
                 aria-selected={i === step}
-                aria-label={`第 ${i + 1} 步`}
+                aria-label={locale === "en" ? `Step ${i + 1}` : `第 ${i + 1} 步`}
                 onClick={() => setStep(i)}
                 className={`h-1.5 rounded-full transition-all ${i === step ? "w-5 bg-fg" : "w-1.5 bg-line hover:bg-muted"}`}
               />
@@ -170,25 +193,25 @@ export function Guide({ visitor, onClose, onLogin }: { visitor: boolean; onClose
           {/* a visitor's last step already holds two buttons; the dots still go back */}
           {step > 0 && !(last && visitor) && (
             <button type="button" onClick={() => setStep(step - 1)} className="btn">
-              上一步
+              {locale === "en" ? "Back" : "上一步"}
             </button>
           )}
           {!last ? (
             <button type="button" onClick={() => setStep(step + 1)} className="btn btn-primary">
-              下一步
+              {locale === "en" ? "Next" : "下一步"}
             </button>
           ) : visitor ? (
             <>
               <button type="button" onClick={onClose} className="btn">
-                先看看示例
+                {locale === "en" ? "Browse example" : "先看看示例"}
               </button>
               <button type="button" onClick={onLogin} className="btn btn-primary">
-                用 GitHub 登录
+                {locale === "en" ? "Sign in with GitHub" : "用 GitHub 登录"}
               </button>
             </>
           ) : (
             <button type="button" onClick={onClose} className="btn btn-primary">
-              开始
+              {locale === "en" ? "Done" : "开始"}
             </button>
           )}
         </div>

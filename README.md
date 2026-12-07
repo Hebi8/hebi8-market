@@ -14,7 +14,7 @@ A self-hosted market dashboard for a weekly review, not a TradingView replacemen
 
 ![Example watchlist overview: quotes by group, period changes and two-year sparklines](docs/images/overview.png)
 
-Next.js + [KLineChart](https://github.com/klinecharts/KLineChart) + SQLite. Your watchlist, notes and drawings live in a `vault/` directory of YAML and Markdown; the database is only a cache. The interface is in Chinese.
+Next.js + [KLineChart](https://github.com/klinecharts/KLineChart) + SQLite. Your watchlist, notes and drawings live in a `vault/` directory of YAML and Markdown; the database is only a cache. The web interface supports Chinese and English (auto-detected from the browser on first visit, switchable in the header).
 
 The author's own instance runs at <https://market-hebi8.dreaife.tokyo>: without logging in you can look through the author's watchlist and charts, but not change them.
 
@@ -29,7 +29,7 @@ The author's own instance runs at <https://market-hebi8.dreaife.tokyo>: without 
 - **Alerts and notifications**: TradingView's conditions or a formula of your own, checked every 5 minutes during market hours and pushed to Telegram, a webhook or web push.
 - **Formulas and code indicators**: one formula language for chart indicators, alerts and comparisons; logic it can't express can be written as a code indicator.
 - **Notes and review**: a markdown note per symbol and a review journal per week, saved as you type.
-- **Symbol details**: description, sector, market cap, fund holdings and related links; one click translates the description into Chinese.
+- **Symbol details**: description, sector, market cap, fund holdings and related links; in the Chinese interface, one click translates the description into Chinese.
 - **Moving from TradingView**: import and export watchlists, and import drawings by layout.
 - **Agents (MCP)**: give an agent a token and it can read prices, scan your watchlist with formulas and save alerts for you.
 - **Shared instance**: a few people log in with GitHub and share one instance, each with a vault of their own; visitors who don't log in can only look.
@@ -45,7 +45,7 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-On first open it copies `vault.example/hebi8.yaml` to `vault/hebi8.yaml` and pulls the full history in the background, which takes a few seconds. After that the in-app scheduler syncs every day at the times in `sync.at`, and catches up once when the app starts after being stopped for a while. 刷新 (Refresh), top right on the overview, forces a full sync.
+On first open it copies `vault.example/hebi8.yaml` to `vault/hebi8.yaml` and pulls the full history in the background, which takes a few seconds. After that the in-app scheduler syncs every day at the times in `sync.at`, and catches up once when the app starts after being stopped for a while. Refresh (刷新), top right on the overview, forces a full sync.
 
 For production, `npm run build && npm start`. Environment variables, the vault and shared instances are covered in [docs/self-hosting.md](docs/self-hosting.md).
 

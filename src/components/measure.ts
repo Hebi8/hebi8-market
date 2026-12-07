@@ -2,6 +2,7 @@
  * The numbers of the measuring tools: a price change, and what TradingView's 测量 (Shift + click)
  * shows between two points. Pure, so it is tested without a chart.
  */
+import type { Locale } from "@/lib/i18n";
 
 const signed = (v: number, text: string) => (v > 0 ? `+${text}` : text);
 
@@ -40,6 +41,10 @@ export interface Measured {
 }
 
 /** The lines of the ruler's box: price change, bars and days, and the volume when the symbol has one. */
-export function measureLines(m: Measured, precision: number): string[] {
+export function measureLines(m: Measured, precision: number, locale: Locale = "zh"): string[] {
+  if (locale === "en") {
+    const unit = Math.abs(m.bars) === 1 ? "bar" : "bars";
+    return [priceChangeText(m.from, m.to, precision), `${m.bars} ${unit}, ${m.days}d`, ...(m.volume === null ? [] : [`Vol ${volumeText(m.volume)}`])];
+  }
   return [priceChangeText(m.from, m.to, precision), `${m.bars} 根K线，${m.days}d`, ...(m.volume === null ? [] : [`成交量 ${volumeText(m.volume)}`])];
 }

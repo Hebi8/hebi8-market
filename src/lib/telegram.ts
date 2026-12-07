@@ -7,7 +7,8 @@
  * The bot's Bot API addresses are timed here every 5 minutes (`startProbes`); see `bot-api.ts`.
  */
 import crypto from "node:crypto";
-import { callAt, callBot, probe, type Bot } from "./bot-api";
+import { BotApiError, callAt, callBot, probe, type Bot } from "./bot-api";
+import type { Locale } from "./i18n";
 import { readNotifyConfig, sendTelegram, setUserChannel } from "./notify";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -39,7 +40,7 @@ interface State {
   /** The polling loops running now, one per Bot API address; another bot (or none) replaces them, see `resetBindings` */
   runs: Map<string, { stop: AbortController }>;
   /** The last failure of each address's loop, until it answers again */
-  errors: Map<string, string>;
+  errors: Map<string, (locale: Locale) => string>;
   /** Bot username by token, from getMe */
   botNames: Map<string, string>;
   probing: boolean;
@@ -69,22 +70,29 @@ export function startProbes(): void {
 }
 
 /** The bot's @username from getMe, cached per token; throws when Telegram does not accept the token. */
-export async function botName(bot: Bot): Promise<string> {
+export async function botName(bot: Bot, locale: Locale = "zh"): Promise<string> {
   const known = state.botNames.get(bot.token);
   if (known) return known;
-  const me = await callBot<{ username?: string }>(bot, "getMe", {});
-  if (!me.username) throw new Error("Telegram getMe 没有返回 bot 用户名");
+  const me = await callBot<{ username?: string }>(bot, "getMe", {}, undefined, locale);
+  if (!me.username) throw new Error(locale === "en" ? "Telegram getMe did not return a bot username" : "Telegram getMe 没有返回 bot 用户名");
   state.botNames.set(bot.token, me.username);
   return me.username;
 }
 
 /** A new code for this login (replacing any earlier one) and the link that sends it to the bot. */
-export async function startBinding(login: string, now = Date.now()): Promise<{ url: string; expiresAt: number }> {
+export async function startBinding(login: string, now = Date.now(), locale: Locale = "zh"): Promise<{ url: string; expiresAt: number }> {
+  const en = locale === "en";
   const bot = instanceBot();
-  if (!bot) throw new Error("这台 hebi8/market 没有配置 Telegram bot（notify.json 的 telegram.token），请找部署的人");
-  const name = await botName(bot);
+  if (!bot) {
+    throw new Error(
+      en
+        ? "This hebi8/market instance has no Telegram bot configured (telegram.token in notify.json). Contact the instance owner."
+        : "这台 hebi8/market 没有配置 Telegram bot（notify.json 的 telegram.token），请找部署的人",
+    );
+  }
+  const name = await botName(bot, locale);
   // replaced while getMe was out, on the page or by hand; another start for the same bot is fine
-  if (checkConfig(bot.token) === "changed") throw new Error("bot 已更换，请重新开始绑定");
+  if (checkConfig(bot.token) === "changed") throw new Error(en ? "The bot was changed; please start linking again" : "bot 已更换，请重新开始绑定");
   // the token was changed by hand since the last codes: theirs are for the old bot
   if (state.token !== bot.token) resetBindings();
   state.token = bot.token;
@@ -98,7 +106,7 @@ export async function startBinding(login: string, now = Date.now()): Promise<{ u
 export type BindingStatus = { status: "pending"; error?: string } | { status: "bound"; chat: string } | { status: "expired" };
 
 /** What happened to this login's code; `bound` and `expired` are reported once. */
-export function bindingStatus(login: string, now = Date.now()): BindingStatus {
+export function bindingStatus(login: string, now = Date.now(), locale: Locale = "zh"): BindingStatus {
   const key = login.toLowerCase();
   const b = state.bindings.get(key);
   if (b?.chat) {
@@ -110,8 +118,8 @@ export function bindingStatus(login: string, now = Date.now()): BindingStatus {
     return { status: "expired" };
   }
   // one address failing while another answers is not worth showing
-  const errors = [...state.errors.values()];
-  return errors.length && errors.length === state.runs.size ? { status: "pending", error: errors.join("；") } : { status: "pending" };
+  const errors = [...state.errors.values()].map((fmt) => fmt(locale));
+  return errors.length && errors.length === state.runs.size ? { status: "pending", error: errors.join(locale === "en" ? "; " : "；") } : { status: "pending" };
 }
 
 const waiting = () => [...state.bindings.values()].some((b) => !b.chat && b.expiresAt > Date.now());
@@ -211,9 +219,11 @@ async function pollAt(api: string, token: string): Promise<void> {
       } catch (err) {
         if (!current()) break;
         // e.g. 409 when something else reads the same bot: shown in the panel, retried
-        const msg = err instanceof Error ? err.message : String(err);
-        state.errors.set(api, bot.apis.length > 1 ? `${new URL(api).host} ${msg}` : msg);
-        log(state.errors.get(api)!);
+        const fmt = err instanceof BotApiError ? err.format : () => (err instanceof Error ? err.message : String(err));
+        const prefix = bot.apis.length > 1 ? `${new URL(api).host} ` : "";
+        const format = (loc: Locale) => `${prefix}${fmt(loc)}`;
+        state.errors.set(api, format);
+        log(format("zh"));
         if (!waiting()) break;
         await new Promise((r) => setTimeout(r, RETRY_MS));
       }

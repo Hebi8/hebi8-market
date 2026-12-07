@@ -10,6 +10,7 @@
  * symbol (an alias or a quoted key) aligned to this symbol's bars; `bench` is the configured benchmark.
  */
 
+import type { Locale } from "@/lib/i18n";
 import { isSynthetic, isValidKey } from "@/lib/symbols";
 import { parseSynth } from "@/lib/synth";
 
@@ -97,6 +98,7 @@ export interface CompileOptions {
   aliases?: Record<string, string>;
   /** The symbol's benchmark key; null means "none configured" and makes `bench` an error */
   bench?: string | null;
+  locale?: Locale;
 }
 
 // ---------------------------------------------------------------------------- built-ins
@@ -115,6 +117,25 @@ export const SERIES_VARS: Record<string, string> = {
   month: "当前 K 线的 UTC 月份（1–12）",
   yearopen: "该公历年首个交易日的开盘价",
 };
+
+const SERIES_VARS_EN: Record<string, string> = {
+  open: "Open price",
+  high: "High price",
+  low: "Low price",
+  close: "Close price",
+  volume: "Volume",
+  bench: "Benchmark close, same as close(bench)",
+  hl2: "(high + low) / 2",
+  hlc3: "(high + low + close) / 3",
+  tr: "True range",
+  year: "UTC year of the bar (e.g. 2026)",
+  month: "UTC month of the bar (1–12)",
+  yearopen: "Open of the first trading day of that calendar year",
+};
+
+export function seriesVars(locale: Locale = "zh"): Record<string, string> {
+  return locale === "en" ? SERIES_VARS_EN : SERIES_VARS;
+}
 
 const isSeries = (v: Value): v is Series => Array.isArray(v);
 
@@ -435,9 +456,45 @@ export const FUNCTIONS: Record<string, FnSpec> = {
   },
 };
 
+const FUNCTION_HINTS_EN: Record<string, string> = {
+  sma: "sma(x, n) Simple moving average",
+  ema: "ema(x, n) Exponential moving average",
+  std: "std(x, n) Rolling standard deviation",
+  sum: "sum(x, n) Rolling sum",
+  highest: "highest(x, n) Highest over n bars",
+  lowest: "lowest(x, n) Lowest over n bars",
+  ref: "ref(x, n) Value n bars ago",
+  change: "change(x, n=1) Difference vs. n bars ago",
+  roc: "roc(x, n=1) % change vs. n bars ago",
+  rsi: "rsi(x, n) Relative strength index",
+  macd: "macd(x, fast=12, slow=26) MACD line (fast − slow EMA)",
+  macdsignal: "macdsignal(x, fast=12, slow=26, signal=9) MACD signal line",
+  macdhist: "macdhist(x, fast=12, slow=26, signal=9) MACD histogram (MACD − signal)",
+  atr: "atr(n) Average true range",
+  corr: "corr(a, b, n) Rolling correlation",
+  pctrank: "pctrank(x, n) Percentile rank over prior n bars",
+  cummax: "cummax(x) Running all-time high",
+  cummin: "cummin(x) Running all-time low",
+  max: "max(a, b) Bar-wise maximum",
+  min: "min(a, b) Bar-wise minimum",
+  abs: "abs(x)",
+  sqrt: "sqrt(x)",
+  log: "log(x) Natural logarithm",
+  exp: "exp(x)",
+  iff: "iff(cond, a, b) Returns a if cond is truthy, else b",
+  cross: "cross(a, b) 1 on the bar where a crosses above b",
+  barssince: "barssince(cond) Bars since cond was last truthy",
+};
+
+export function functionHint(name: string, locale: Locale = "zh"): string {
+  if (locale === "en" && Object.hasOwn(FUNCTION_HINTS_EN, name)) return FUNCTION_HINTS_EN[name];
+  return FUNCTIONS[name]?.hint ?? name;
+}
+
 // ---------------------------------------------------------------------------- parsing
 
-function tokenize(src: string): Token[] {
+function tokenize(src: string, locale: Locale): Token[] {
+  const en = locale === "en";
   const tokens: Token[] = [];
   let i = 0;
   while (i < src.length) {
@@ -451,7 +508,7 @@ function tokenize(src: string): Token[] {
       while (i < src.length && src[i] !== "\n") i++;
     } else if (/[0-9.]/.test(ch)) {
       const m = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(src.slice(i));
-      if (!m) throw new FormulaError("无法识别的数字", i);
+      if (!m) throw new FormulaError(en ? "Invalid number" : "无法识别的数字", i);
       tokens.push({ type: "num", value: Number(m[0]), pos: i });
       i += m[0].length;
     } else if (/[A-Za-z_]/.test(ch)) {
@@ -461,7 +518,7 @@ function tokenize(src: string): Token[] {
       i += name.length;
     } else if (ch === '"') {
       const end = src.indexOf('"', i + 1);
-      if (end < 0) throw new FormulaError("引号没有闭合", i);
+      if (end < 0) throw new FormulaError(en ? "Unterminated string quote" : "引号没有闭合", i);
       tokens.push({ type: "str", value: src.slice(i + 1, end), pos: i });
       i = end + 1;
     } else if (two === ">=" || two === "<=" || two === "==" || two === "!=") {
@@ -474,7 +531,7 @@ function tokenize(src: string): Token[] {
     } else if ("(),=".includes(ch)) {
       tokens.push({ type: ch as "(", pos: i++ });
     } else {
-      throw new FormulaError(`无法识别的字符「${ch}」`, i);
+      throw new FormulaError(en ? `Unexpected character "${ch}"` : `无法识别的字符「${ch}」`, i);
     }
   }
   return tokens;
@@ -486,6 +543,7 @@ class Parser {
   constructor(
     private readonly tokens: Token[],
     private readonly end: number,
+    private readonly locale: Locale,
   ) {}
 
   private peek(offset = 0): Token | undefined {
@@ -504,7 +562,7 @@ class Parser {
 
   private expect(type: ")"): void {
     const t = this.peek();
-    if (t?.type !== type) throw new FormulaError(`缺少「${type}」`, t?.pos ?? this.end);
+    if (t?.type !== type) throw new FormulaError(this.locale === "en" ? `Missing "${type}"` : `缺少「${type}」`, t?.pos ?? this.end);
     this.i++;
   }
 
@@ -517,7 +575,12 @@ class Parser {
       }
       statements.push(this.statement());
       const t = this.peek();
-      if (t && t.type !== "sep") throw new FormulaError("这里多了内容，语句之间用分号或换行分隔", t.pos);
+      if (t && t.type !== "sep") {
+        throw new FormulaError(
+          this.locale === "en" ? "Unexpected token; separate statements with ';' or a newline" : "这里多了内容，语句之间用分号或换行分隔",
+          t.pos,
+        );
+      }
     }
     return statements;
   }
@@ -607,10 +670,11 @@ class Parser {
   }
 
   private primary(): Node {
+    const en = this.locale === "en";
     const t = this.tokens[this.i++];
-    if (!t || t.type === "sep") throw new FormulaError("公式不完整", t?.pos ?? this.end);
+    if (!t || t.type === "sep") throw new FormulaError(en ? "Incomplete formula" : "公式不完整", t?.pos ?? this.end);
     if (t.type === "num") return { kind: "num", value: t.value };
-    if (t.type === "str") throw new FormulaError("字符串只能用在 close(\"…\") 这样的标的引用里", t.pos);
+    if (t.type === "str") throw new FormulaError(en ? 'Strings are only allowed inside symbol references like close("…")' : '字符串只能用在 close("…") 这样的标的引用里', t.pos);
     if (t.type === "(") {
       const inner = this.expr();
       this.expect(")");
@@ -633,14 +697,17 @@ class Parser {
       return { kind: "call", name, args, pos: t.pos };
     }
     const shown = t.type === "op" || t.type === "cmp" || t.type === "kw" ? t.value : t.type;
-    throw new FormulaError(`这里不应出现「${shown}」`, t.pos);
+    throw new FormulaError(en ? `Unexpected "${shown}"` : `这里不应出现「${shown}」`, t.pos);
   }
 
   /** `close(QQQ)`, `close("yahoo:QQQ")`, `close(bench)`; the opening paren is consumed. */
   private ref(field: Field, pos: number): Node {
     const t = this.tokens[this.i];
     if ((t?.type !== "ident" && t?.type !== "str") || this.peek(1)?.type !== ")") {
-      throw new FormulaError(`${field}(…) 里应是别名、带引号的 key 或 bench`, t?.pos ?? this.end);
+      throw new FormulaError(
+        this.locale === "en" ? `${field}(…) expects an alias, quoted key, or bench` : `${field}(…) 里应是别名、带引号的 key 或 bench`,
+        t?.pos ?? this.end,
+      );
     }
     this.i += 2;
     return { kind: "ref", field, target: t.value, quoted: t.type === "str", key: "", pos };
@@ -709,11 +776,11 @@ function evalConst(node: Node): number | null {
   }
 }
 
-function checkRefKey(key: string, aliases: Record<string, string> | undefined, pos: number): void {
-  if (!isValidKey(key)) throw new FormulaError(`无效的标的 key「${key}」`, pos);
+function checkRefKey(key: string, aliases: Record<string, string> | undefined, pos: number, locale: Locale): void {
+  if (!isValidKey(key)) throw new FormulaError(locale === "en" ? `Invalid symbol key "${key}"` : `无效的标的 key「${key}」`, pos);
   if (isSynthetic(key)) {
     try {
-      parseSynth(key.slice(1), aliases ?? {});
+      parseSynth(key.slice(1), aliases ?? {}, locale);
     } catch (err) {
       throw new FormulaError(err instanceof Error ? err.message : String(err), pos);
     }
@@ -721,9 +788,11 @@ function checkRefKey(key: string, aliases: Record<string, string> | undefined, p
 }
 
 function check(node: Node, known: Set<string>, opts: CompileOptions, refs: Set<string>): string | null {
+  const locale = opts.locale ?? "zh";
+  const en = locale === "en";
   let benchKey: string | null = null;
   const resolveBench = (pos: number): string => {
-    if (opts.bench === null) throw new FormulaError("未设置基准", pos);
+    if (opts.bench === null) throw new FormulaError(en ? "No benchmark configured" : "未设置基准", pos);
     if (opts.bench) {
       refs.add(opts.bench);
       benchKey = opts.bench;
@@ -739,19 +808,19 @@ function check(node: Node, known: Set<string>, opts: CompileOptions, refs: Set<s
           resolveBench(n.pos);
           return;
         }
-        if (!(n.name in SERIES_VARS) && !known.has(n.name)) throw new FormulaError(`未知变量「${n.name}」`, n.pos);
+        if (!(n.name in SERIES_VARS) && !known.has(n.name)) throw new FormulaError(en ? `Unknown variable "${n.name}"` : `未知变量「${n.name}」`, n.pos);
         return;
       case "ref": {
         if (!n.quoted && n.target === "bench") {
           n.key = resolveBench(n.pos);
         } else if (n.quoted) {
-          checkRefKey(n.target, opts.aliases, n.pos);
+          checkRefKey(n.target, opts.aliases, n.pos, locale);
           n.key = n.target;
           refs.add(n.key);
         } else {
           const key = opts.aliases && Object.hasOwn(opts.aliases, n.target) ? opts.aliases[n.target] : undefined;
-          if (!key) throw new FormulaError(`未知别名「${n.target}」`, n.pos);
-          checkRefKey(key, opts.aliases, n.pos);
+          if (!key) throw new FormulaError(en ? `Unknown alias "${n.target}"` : `未知别名「${n.target}」`, n.pos);
+          checkRefKey(key, opts.aliases, n.pos, locale);
           n.key = key;
           refs.add(key);
         }
@@ -767,15 +836,18 @@ function check(node: Node, known: Set<string>, opts: CompileOptions, refs: Set<s
         return visit(n.right);
       case "call": {
         const fn = FUNCTIONS[n.name];
-        if (!fn) throw new FormulaError(`未知函数「${n.name}」`, n.pos);
+        if (!fn) throw new FormulaError(en ? `Unknown function "${n.name}"` : `未知函数「${n.name}」`, n.pos);
+        const hint = functionHint(n.name, locale);
         const [min, max] = typeof fn.arity === "number" ? [fn.arity, fn.arity] : fn.arity;
-        if (n.args.length < min || n.args.length > max) throw new FormulaError(`${fn.hint}：参数个数不对`, n.pos);
+        if (n.args.length < min || n.args.length > max) {
+          throw new FormulaError(en ? `${hint}: wrong number of arguments` : `${hint}：参数个数不对`, n.pos);
+        }
         n.args.forEach(visit);
         for (const w of fn.windows ?? []) {
           if (w >= n.args.length) continue;
           const v = evalConst(n.args[w]);
           if (v === null || !Number.isInteger(v) || v < 1) {
-            throw new FormulaError(`${fn.hint}：n 必须是正整数`, n.pos);
+            throw new FormulaError(en ? `${hint}: n must be a positive integer` : `${hint}：n 必须是正整数`, n.pos);
           }
         }
       }
@@ -787,8 +859,9 @@ function check(node: Node, known: Set<string>, opts: CompileOptions, refs: Set<s
 
 /** Parse and validate; throws FormulaError with a position on bad input. */
 export function compile(source: string, opts: CompileOptions = {}): Program {
-  const statements = new Parser(tokenize(source), source.length).program();
-  if (statements.length === 0) throw new FormulaError("公式为空");
+  const locale = opts.locale ?? "zh";
+  const statements = new Parser(tokenize(source, locale), source.length, locale).program();
+  if (statements.length === 0) throw new FormulaError(locale === "en" ? "Formula is empty" : "公式为空");
   const known = new Set<string>();
   const refs = new Set<string>();
   let benchKey: string | null = null;
@@ -798,7 +871,7 @@ export function compile(source: string, opts: CompileOptions = {}): Program {
   });
   return {
     statements,
-    outputs: statements.map((s, i) => s.name ?? (statements.length === 1 ? "值" : `L${i + 1}`)),
+    outputs: statements.map((s, i) => s.name ?? (statements.length === 1 ? (locale === "en" ? "Value" : "值") : `L${i + 1}`)),
     refs: [...refs],
     benchKey,
   };

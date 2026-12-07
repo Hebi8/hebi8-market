@@ -2,6 +2,7 @@
  * TradingView's price alert conditions (design §2.6), on daily bars whose last one may be today's
  * unfinished bar built from the latest quote. Pure, so the chart's alert dialog uses it too.
  */
+import type { Locale } from "./i18n";
 import type { Bar } from "./series";
 
 export const ALERT_CONDS = {
@@ -31,6 +32,28 @@ export const isAlertCond = (v: unknown): v is AlertCond => typeof v === "string"
 /** What an alert without a key covers: every watched symbol. */
 export const WATCHLIST = "全部自选";
 
+const ALERT_CONDS_EN: Record<AlertCond, string> = {
+  crossing: "crossing",
+  crossing_up: "crossing up",
+  crossing_down: "crossing down",
+  greater: "greater than",
+  less: "less than",
+  entering: "entering channel",
+  exiting: "exiting channel",
+  inside: "inside channel",
+  outside: "outside channel",
+  moving_up_pct: "moving up %",
+  moving_down_pct: "moving down %",
+};
+
+export function alertCondLabel(cond: AlertCond, locale: Locale = "zh"): string {
+  return locale === "en" ? ALERT_CONDS_EN[cond] : ALERT_CONDS[cond].label;
+}
+
+export function alertWatchlistLabel(locale: Locale = "zh"): string {
+  return locale === "en" ? "All watchlist" : WATCHLIST;
+}
+
 /** The alerts panel's order: the open chart's alerts first, then the others (the whole watchlist's among them), each in yaml order. */
 export function currentFirst<T extends { key: string | null }>(alerts: T[], current: string): T[] {
   return [...alerts.filter((a) => a.key === current), ...alerts.filter((a) => a.key !== current)];
@@ -42,30 +65,38 @@ export type AlertTrigger = "once" | "bar";
 /** When an alert is judged: on the live price after every quote round, or on closed bars of its timeframe after a daily sync. */
 export type AlertCheck = "price" | "close";
 export const ALERT_CHECKS: Record<AlertCheck, string> = { price: "盘中价格", close: "K 线收盘" };
+const ALERT_CHECKS_EN: Record<AlertCheck, string> = { price: "Intraday price", close: "Bar close" };
+
+export function alertCheckLabel(check: AlertCheck, locale: Locale = "zh"): string {
+  return locale === "en" ? ALERT_CHECKS_EN[check] : ALERT_CHECKS[check];
+}
 /** What an alert does when its `check` is left out: one on a symbol follows the price, one on the whole watchlist waits for the close. */
 export const defaultCheck = (key: string | null): AlertCheck => (key ? "price" : "close");
 
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** The yaml's `cond` + `value`, checked; throws with a message that names what is wrong. */
-export function parseCondition(cond: unknown, value: unknown): AlertCondition {
-  if (!isAlertCond(cond)) throw new Error(`未知的条件「${String(cond)}」`);
+export function parseCondition(cond: unknown, value: unknown, locale: Locale = "zh"): AlertCondition {
+  const en = locale === "en";
+  if (!isAlertCond(cond)) throw new Error(en ? `Unknown condition "${String(cond)}"` : `未知的条件「${String(cond)}」`);
   switch (ALERT_CONDS[cond].value) {
     case "price": {
       const v = finite(value);
-      if (v === null) throw new Error(`${cond} 的 value 应是一个价格`);
+      if (v === null) throw new Error(en ? `${cond} requires a numeric price value` : `${cond} 的 value 应是一个价格`);
       return { cond, value: v } as AlertCondition;
     }
     case "channel": {
       const [a, b] = Array.isArray(value) && value.length === 2 ? value.map(finite) : [null, null];
-      if (a === null || b === null) throw new Error(`${cond} 的 value 应是 [低, 高]`);
+      if (a === null || b === null) throw new Error(en ? `${cond} requires a [low, high] pair` : `${cond} 的 value 应是 [低, 高]`);
       return { cond, value: [Math.min(a, b), Math.max(a, b)] } as AlertCondition;
     }
     case "move": {
       const m = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
       const pct = finite(m.pct);
       const bars = finite(m.bars);
-      if (pct === null || pct <= 0 || bars === null || bars < 1 || !Number.isInteger(bars)) throw new Error(`${cond} 的 value 应是 { pct: 正数, bars: 正整数 }`);
+      if (pct === null || pct <= 0 || bars === null || bars < 1 || !Number.isInteger(bars)) {
+        throw new Error(en ? `${cond} requires { pct: > 0, bars: positive integer }` : `${cond} 的 value 应是 { pct: 正数, bars: 正整数 }`);
+      }
       return { cond, value: { pct, bars } } as AlertCondition;
     }
   }
@@ -73,8 +104,17 @@ export function parseCondition(cond: unknown, value: unknown): AlertCondition {
 
 export const fmtNumber = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 8 });
 
-/** 「上穿 130,000」, 「进入通道 500 ~ 520」, 「5 根 K 线内上涨 3%」 */
-export function describeCondition(c: AlertCondition): string {
+/** Human-readable alert condition, localized. */
+export function describeCondition(c: AlertCondition, locale: Locale = "zh"): string {
+  if (locale === "en") {
+    if (c.cond === "moving_up_pct" || c.cond === "moving_down_pct") {
+      const dir = c.cond === "moving_up_pct" ? "Up" : "Down";
+      return `${dir} ${fmtNumber(c.value.pct)}% in ${c.value.bars} ${c.value.bars === 1 ? "bar" : "bars"}`;
+    }
+    const label = ALERT_CONDS_EN[c.cond];
+    if (Array.isArray(c.value)) return `${label} ${fmtNumber(c.value[0])}–${fmtNumber(c.value[1])}`;
+    return `${label} ${fmtNumber(c.value as number)}`;
+  }
   const label = ALERT_CONDS[c.cond].label;
   if (c.cond === "moving_up_pct" || c.cond === "moving_down_pct") {
     return `${c.value.bars} 根 K 线内${c.cond === "moving_up_pct" ? "上涨" : "下跌"} ${fmtNumber(c.value.pct)}%`;

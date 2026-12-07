@@ -4,6 +4,7 @@
  * `extendData` (design §1.3), and where the level lines and the bands between them run. Pure, so
  * it is tested and loaded on the server without a chart.
  */
+import type { Locale } from "@/lib/i18n";
 import { levelPrice, type PriceScale } from "./drawing-scale";
 import type { LineDash } from "./drawing-style";
 
@@ -99,6 +100,16 @@ export const FIB_PRESETS: FibTemplate[] = [
 ];
 
 export const isPresetFibTemplate = (name: string): boolean => FIB_PRESETS.some((p) => p.name === name);
+
+const FIB_PRESET_LABELS_EN: Record<string, string> = {
+  默认: "Default",
+  精简回撤: "Compact Retracement",
+  "Rule of 7": "Rule of 7",
+};
+
+export function fibPresetLabel(name: string, locale: Locale = "zh"): string {
+  return locale === "en" && Object.hasOwn(FIB_PRESET_LABELS_EN, name) ? FIB_PRESET_LABELS_EN[name] : name;
+}
 
 /** `#abc` or `#aabbcc`, as lower-case `#aabbcc`; anything else is null. */
 export function normalizeHex(v: unknown): string | null {
