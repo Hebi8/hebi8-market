@@ -9,6 +9,7 @@
 import { cookies } from "next/headers";
 import { isLogin } from "./config";
 import { SESSION_COOKIE } from "./github";
+import type { Locale } from "./i18n";
 import { checkToken, getSession } from "./secrets";
 import { ensureUserVault, ensureVault, readConfigSafe, vaultDir } from "./vault";
 
@@ -75,7 +76,7 @@ export const maySetBot = (viewer: Viewer) => viewer.isOwner || (!viewer.shared &
 export const tokenOwner = (viewer: Viewer): string | null => (viewer.shared ? viewer.login : null);
 
 /** The viewer, refused unless they may change their vault. */
-export function requireWriter(viewer: Viewer): Viewer {
-  if (!viewer.canWrite) throw new Error("请先登录");
+export function requireWriter(viewer: Viewer, locale: Locale = "zh"): Viewer {
+  if (!viewer.canWrite) throw new Error(locale === "en" ? "Please sign in first" : "请先登录");
   return viewer;
 }

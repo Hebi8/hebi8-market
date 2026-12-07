@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { copyText } from "@/lib/copy-text";
 import type { HelpInfo } from "@/lib/help-info";
 import { IconExternal } from "./chart-icons";
-import type { ToastOptions } from "./UiProvider";
+import { useLocale, type ToastOptions } from "./UiProvider";
 
 /** A device-flow login in progress. Module-level so closing and reopening the drawer resumes it. */
 interface PendingLogin {
@@ -63,6 +63,7 @@ export function AccountBlock({
   reload: () => Promise<void>;
   toast: (message: string, opts?: ToastOptions) => void;
 }) {
+  const en = useLocale() === "en";
   const router = useRouter();
   const [login, setLogin] = useState<PendingLogin | null>(currentLogin);
   const [starting, setStarting] = useState(false);
@@ -90,13 +91,13 @@ export function AccountBlock({
       };
       setLogin(pendingLogin);
     } catch (err) {
-      setLoginError(`登录没能开始：${err instanceof Error ? err.message : String(err)}`);
+      setLoginError(en ? `Could not start sign-in: ${err instanceof Error ? err.message : String(err)}` : `登录没能开始：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setStarting(false);
     }
-  }, [onStart, info.github.webLogin, next]);
+  }, [onStart, info.github.webLogin, next, en]);
 
-  // 登录 in the header: show the code at once instead of another button to press
+  // Sign in in the header: show the code at once instead of another button to press
   const autoStarted = useRef(false);
   useEffect(() => {
     if (!autoLogin || autoStarted.current || user || currentLogin()) return;
@@ -130,16 +131,20 @@ export function AccountBlock({
           <span className="font-medium">{user.login}</span>
           <span className="flex-1" />
           <button type="button" className="btn" onClick={() => void logout()}>
-            退出
+            {en ? "Sign out" : "退出"}
           </button>
         </div>
         {authorize && !user.token && (
           <div className="mb-3 flex flex-col gap-2 rounded border border-line px-3 py-2">
-            <p className="leading-relaxed">这台设备的登录是从其他设备带过来的，没有 GitHub 的授权。要在应用里提交，用 GitHub 登录一次；也可以直接在 GitHub 网页上提交（表单下方）。</p>
+            <p className="leading-relaxed">
+              {en
+                ? "This device was signed in from another device without GitHub authorization. Sign in with GitHub once to submit directly from the app, or submit on GitHub below."
+                : "这台设备的登录是从其他设备带过来的，没有 GitHub 的授权。要在应用里提交，用 GitHub 登录一次；也可以直接在 GitHub 网页上提交（表单下方）。"}
+            </p>
             {loginError && <p className="text-down">{loginError}</p>}
             <div>
               <button type="button" className="btn btn-primary" disabled={starting} onClick={() => void startLogin()}>
-                {starting ? "正在联系 GitHub…" : "用 GitHub 登录"}
+                {starting ? (en ? "Contacting GitHub..." : "正在联系 GitHub…") : en ? "Sign in with GitHub" : "用 GitHub 登录"}
               </button>
             </div>
           </div>
@@ -158,7 +163,7 @@ export function AccountBlock({
         onFailed={endLogin}
         onDone={(who) => {
           endLogin(null);
-          toast(`已登录为 ${who}`);
+          toast(en ? `Signed in as ${who}` : `已登录为 ${who}`);
           router.refresh();
           void reload();
         }}
@@ -171,7 +176,7 @@ export function AccountBlock({
       {loginError && <p className="text-down">{loginError}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-primary" disabled={starting} onClick={() => void startLogin()}>
-          {starting ? "正在联系 GitHub…" : "用 GitHub 登录"}
+          {starting ? (en ? "Contacting GitHub..." : "正在联系 GitHub…") : en ? "Sign in with GitHub" : "用 GitHub 登录"}
         </button>
         {aside && <span className="text-[11px] text-muted">{aside}</span>}
       </div>
@@ -179,7 +184,7 @@ export function AccountBlock({
   );
 }
 
-/** 登录中: the user code, a link to github.com/login/device, a countdown; polls our server every `interval` s. */
+/** Device-flow sign in: the user code, a link to github.com/login/device, a countdown; polls our server every `interval` s. */
 function DeviceLogin({
   login,
   shared,
@@ -196,8 +201,9 @@ function DeviceLogin({
   onFailed: (message: string) => void;
   onDone: (login: string) => void;
 }) {
+  const en = useLocale() === "en";
   const [now, setNow] = useState(() => Date.now());
-  const [status, setStatus] = useState("等你在 GitHub 上输入这个代码并授权…");
+  const [status, setStatus] = useState<string | null>(null);
   const left = Math.max(0, Math.round((login.expiresAt - now) / 1000));
 
   const callbacks = useRef({ onFailed, onDone });
@@ -220,7 +226,7 @@ function DeviceLogin({
     const poll = async () => {
       if (stopped) return;
       if (Date.now() >= login.expiresAt) {
-        callbacks.current.onFailed("登录代码已过期，请重新点「用 GitHub 登录」");
+        callbacks.current.onFailed(en ? 'Sign-in code expired. Click "Sign in with GitHub" again.' : "登录代码已过期，请重新点「用 GitHub 登录」");
         return;
       }
       let res: Response;
@@ -230,18 +236,19 @@ function DeviceLogin({
         json = await res.json().catch(() => ({}));
       } catch {
         if (!stopped) {
-          setStatus("暂时连不上服务器，稍后重试…");
+          setStatus(en ? "Cannot reach server right now, retrying..." : "暂时连不上服务器，稍后重试…");
           schedule();
         }
         return;
       }
       if (stopped) return;
-      if (!res.ok || json.status === "error") callbacks.current.onFailed(`登录失败：${json.error ?? `HTTP ${res.status}`}`);
+      if (!res.ok || json.status === "error") callbacks.current.onFailed(en ? `Sign-in failed: ${json.error ?? `HTTP ${res.status}`}` : `登录失败：${json.error ?? `HTTP ${res.status}`}`);
       else if (json.status === "done") callbacks.current.onDone(json.user?.login ?? "");
-      else if (json.status === "expired") callbacks.current.onFailed("登录代码已过期，请重新点「用 GitHub 登录」");
-      else if (json.status === "denied") callbacks.current.onFailed("你在 GitHub 上取消了授权");
+      else if (json.status === "expired")
+        callbacks.current.onFailed(en ? 'Sign-in code expired. Click "Sign in with GitHub" again.' : "登录代码已过期，请重新点「用 GitHub 登录」");
+      else if (json.status === "denied") callbacks.current.onFailed(en ? "Authorization was cancelled on GitHub" : "你在 GitHub 上取消了授权");
       else {
-        if (json.slowDown) setStatus("GitHub 要求放慢查询，继续等待授权…");
+        if (json.slowDown) setStatus(en ? "GitHub asked to slow down polling, still waiting..." : "GitHub 要求放慢查询，继续等待授权…");
         if (json.interval) interval = json.interval;
         schedule();
       }
@@ -251,37 +258,45 @@ function DeviceLogin({
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [login]);
+  }, [login, en]);
 
-  const copy = () => toast(copyText(login.userCode) ? `已复制 ${login.userCode}` : "复制失败，请手动选中代码", { duration: 2500 });
+  const copy = () =>
+    toast(copyText(login.userCode) ? (en ? `Copied ${login.userCode}` : `已复制 ${login.userCode}`) : en ? "Copy failed; select the code manually" : "复制失败，请手动选中代码", {
+      duration: 2500,
+    });
   const label = login.verificationUri.replace(/^https:\/\//, "");
+  const shownStatus = status ?? (en ? "Waiting for you to enter this code and authorize on GitHub..." : "等你在 GitHub 上输入这个代码并授权…");
 
   return (
     <div className="mb-3 flex flex-col gap-2 rounded border border-line px-3 py-2.5" aria-live="polite">
       <p className="leading-relaxed">
-        {shared
-          ? "在 GitHub 上输入下面的代码登录。登录后用你自己的列表、画线、笔记和通知，反馈也会以你的名义提交："
-          : "在 GitHub 上输入下面的代码，授权 hebi8/market 以你的名义提交 issue："}
+        {en
+          ? shared
+            ? "Enter the code below on GitHub to sign in. You will use your own watchlist, drawings, notes, and notifications, and feedback will be filed under your account:"
+            : "Enter the code below on GitHub to authorize hebi8/market to submit issues under your account:"
+          : shared
+            ? "在 GitHub 上输入下面的代码登录。登录后用你自己的列表、画线、笔记和通知，反馈也会以你的名义提交："
+            : "在 GitHub 上输入下面的代码，授权 hebi8/market 以你的名义提交 issue："}
       </p>
       <div className="flex items-center gap-2">
-        <code className="rounded bg-fg/5 px-2 py-1 font-mono text-xl tracking-widest select-all" aria-label="登录代码">
+        <code className="rounded bg-fg/5 px-2 py-1 font-mono text-xl tracking-widest select-all" aria-label={en ? "Sign-in code" : "登录代码"}>
           {login.userCode}
         </code>
         <button type="button" className="btn btn-secondary" onClick={copy}>
-          复制
+          {en ? "Copy" : "复制"}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <a href={login.verificationUri} target="_blank" rel="noreferrer" className="btn btn-primary inline-flex items-center gap-1">
-          打开 {label}
+          {en ? `Open ${label}` : `打开 ${label}`}
           <IconExternal size={12} />
         </a>
         <button type="button" className="btn" onClick={onCancel}>
-          取消
+          {en ? "Cancel" : "取消"}
         </button>
       </div>
       <p className="text-[11px] text-muted">
-        {status} · 剩余 {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+        {shownStatus} · {en ? "Expires in" : "剩余"} {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
       </p>
     </div>
   );

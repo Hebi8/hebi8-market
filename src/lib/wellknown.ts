@@ -3,13 +3,16 @@
  * the Chinese name and lower-case aliases (code, English, pinyin, pinyin initials). Matched
  * locally by the global search, so「腾讯」or「tx」finds 0700.HK without any network call.
  */
-import { isSynthetic, tickerOf } from "./symbols";
-import { synthName } from "./synth";
+import type { Locale } from "./i18n";
+import { isSynthetic, parseKey, tickerOf } from "./symbols";
+import { lexSynth, synthName } from "./synth";
 
 export interface WellKnown {
   key: string;
   zh: string;
   en?: string;
+  /** Additional default Chinese names (e.g. shorter forms shipped in vault.example) */
+  zhAliases?: string[];
   aliases: string[];
   /** Tickers it goes by elsewhere (TradingView's `SPX` for `^GSPC`), resolved like its own in a spread */
   codes?: string[];
@@ -106,9 +109,9 @@ export const WELLKNOWN: WellKnown[] = [
   w("binance:AVAXUSDT", "Avalanche", "Avalanche", "avax", "avalanche"),
   w("binance:LINKUSDT", "Chainlink", "Chainlink", "link", "chainlink"),
   // US indices and ETFs
-  w("yahoo:SPY", "标普 500 ETF", "SPDR S&P 500 ETF", "spy", "biaopu", "bp", "sp500", "s&p"),
+  { ...w("yahoo:SPY", "标普 500 ETF", "SPDR S&P 500 ETF", "spy", "biaopu", "bp", "sp500", "s&p"), zhAliases: ["标普 500"] },
   tv(w("yahoo:^GSPC", "标普 500 指数", "S&P 500", "spx", "gspc", "biaopu500", "bp500", "sp500 index", "biaopuzhishu", "bpzs"), "SPX"),
-  w("yahoo:QQQ", "纳指 100 ETF", "Invesco QQQ", "qqq", "nazhi", "nz", "nasdaq100", "nasdaq 100"),
+  { ...w("yahoo:QQQ", "纳指 100 ETF", "Invesco QQQ", "qqq", "nazhi", "nz", "nasdaq100", "nasdaq 100"), zhAliases: ["纳指 100"] },
   w("yahoo:^NDX", "纳指 100 指数", "Nasdaq 100", "ndx", "nazhi100", "nz100", "nasdaq 100 index"),
   w("yahoo:^IXIC", "纳斯达克综合指数", "Nasdaq Composite", "ixic", "nasdaq", "nasidake", "nsdk", "comp"),
   w("yahoo:^DJI", "道琼斯指数", "Dow Jones Industrial Average", "dji", "dow", "daozhi", "dz", "daoqiongsi", "dqs"),
@@ -174,16 +177,99 @@ export const WELLKNOWN: WellKnown[] = [
 
 const byKey = new Map(WELLKNOWN.map((e) => [e.key, e]));
 
+const byCode = (() => {
+  const map = new Map<string, WellKnown>();
+  for (const entry of WELLKNOWN) {
+    const { source, ticker } = parseKey(entry.key);
+    const bare = ticker.replace(/^\^/, "").replace(/\.(HK|SS|SZ)$/i, "").replace(/^[A-Z_]+:/, "");
+    const codes = [ticker, bare, ...(entry.codes ?? [])];
+    if (source === "binance" && ticker.endsWith("USDT")) codes.push(ticker.slice(0, -4));
+    for (const c of codes) {
+      const lower = c.toLowerCase();
+      if (!map.has(lower)) map.set(lower, entry);
+    }
+  }
+  return map;
+})();
+
+function isDefaultZhName(key: string, yamlName: string): boolean {
+  const entry = byKey.get(key);
+  return Boolean(entry && (yamlName === entry.zh || entry.zhAliases?.includes(yamlName)));
+}
+
+/** True when `term` is already one of `key`'s built-in dictionary names or aliases. */
+export function isWellKnownTerm(key: string, term: string): boolean {
+  const entry = byKey.get(key);
+  if (!entry) return false;
+  const lower = term.toLowerCase();
+  return entry.zh === term || Boolean(entry.zhAliases?.includes(term)) || entry.en?.toLowerCase() === lower || entry.aliases.some((a) => a.toLowerCase() === lower);
+}
+
+function synthDefaultZhMatches(key: string, yamlName: string, aliases?: Record<string, string>): boolean {
+  const tokens = lexSynth(key.slice(1));
+  if (tokens.some((t) => t.type === "bad")) return false;
+  let hasRef = false;
+  const options: string[][] = [];
+  for (const t of tokens) {
+    if (t.type !== "ref") {
+      options.push([t.text]);
+      continue;
+    }
+    hasRef = true;
+    const resolved =
+      !t.quoted && aliases && Object.hasOwn(aliases, t.text)
+        ? aliases[t.text]
+        : t.quoted || t.text.includes(":")
+          ? t.text
+          : byCode.get(t.text.toLowerCase())?.key;
+    const entry = resolved ? byKey.get(resolved) : undefined;
+    if (!entry) return false;
+    options.push([entry.zh, ...(entry.zhAliases ?? [])]);
+  }
+  if (!hasRef) return false;
+  const target = yamlName.replace(/\s*([+\-*/^()])\s*/g, "$1").trim();
+  const matchAt = (i: number, prefix: string): boolean => {
+    if (i === options.length) return prefix === target;
+    for (const part of options[i]) {
+      const next = prefix + part;
+      if (target.startsWith(next) && matchAt(i + 1, next)) return true;
+    }
+    return false;
+  };
+  return matchAt(0, "");
+}
+
 export function wellKnown(key: string): WellKnown | undefined {
   return byKey.get(key);
 }
 
-/** The Chinese name from the dictionary, if the key is in it. */
-export function wellKnownName(key: string): string | null {
-  return byKey.get(key)?.zh ?? null;
+/** The localized name from the dictionary, if the key is in it. */
+export function wellKnownName(key: string, locale: Locale = "zh"): string | null {
+  const entry = byKey.get(key);
+  if (!entry) return null;
+  return locale === "en" ? (entry.en ?? entry.zh) : entry.zh;
 }
 
-/** Display rule everywhere: the yaml name, else the dictionary's Chinese name, else what the source reports. */
-export function displayName(key: string, yamlName?: string | null, sourceName?: string | null): string {
-  return yamlName ?? wellKnownName(key) ?? sourceName ?? (isSynthetic(key) ? synthName(key) : tickerOf(key));
+/**
+ * Display rule everywhere: the yaml name, else the dictionary's localized name, else what the source reports.
+ * In English mode, a yaml name that merely echoes the built-in Chinese default falls back to the English name,
+ * while custom user aliases are preserved as written.
+ */
+export function displayName(
+  key: string,
+  yamlName?: string | null,
+  sourceName?: string | null,
+  locale: Locale = "zh",
+  aliases?: Record<string, string>,
+): string {
+  const fallback = () => wellKnownName(key, locale) ?? sourceName ?? (isSynthetic(key) ? synthName(key) : tickerOf(key));
+  if (!yamlName) return fallback();
+  if (locale === "en") {
+    if (isSynthetic(key)) {
+      if (synthDefaultZhMatches(key, yamlName, aliases)) return synthName(key);
+    } else if (isDefaultZhName(key, yamlName)) {
+      return fallback();
+    }
+  }
+  return yamlName;
 }

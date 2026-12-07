@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { HelpInfo } from "@/lib/help-info";
 import { IconClose, IconExternal } from "./chart-icons";
-import { isEditable } from "./UiProvider";
+import { isEditable, useLocale } from "./UiProvider";
 import { useScrollLock } from "./use-scroll-lock";
 
 /**
@@ -11,6 +11,7 @@ import { useScrollLock } from "./use-scroll-lock";
  * 通知设置 open in. Esc, `?` and a click outside close it; its keys never reach the page behind, nor does it scroll.
  */
 export function Drawer({ label, header, onClose, children }: { label: string; header: ReactNode; onClose: () => void; children: ReactNode }) {
+  const en = useLocale() === "en";
   const panelRef = useRef<HTMLElement>(null);
   useScrollLock();
   useEffect(() => {
@@ -43,7 +44,7 @@ export function Drawer({ label, header, onClose, children }: { label: string; he
         <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line pr-2 pl-3">
           {header}
           <span className="flex-1" />
-          <button type="button" onClick={onClose} className="tb-btn" aria-label="关闭" title="关闭 (Esc)">
+          <button type="button" onClick={onClose} className="tb-btn" aria-label={en ? "Close" : "关闭"} title={en ? "Close (Esc)" : "关闭 (Esc)"}>
             <IconClose />
           </button>
         </div>

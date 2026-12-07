@@ -1,4 +1,5 @@
 /** Custom formula columns shown on the overview table (§1.1, §5.1). */
+import type { Locale } from "./i18n";
 import type { ChangePeriod } from "./periods";
 import type { Stats } from "./stats";
 import type { Timeframe } from "./symbols";
@@ -10,6 +11,16 @@ export const COLUMN_FORMATS: Record<ColumnFormat, string> = {
   pct: "百分比 %",
   ratio: "倍数 x",
 };
+
+const COLUMN_FORMATS_EN: Record<ColumnFormat, string> = {
+  number: "Number",
+  pct: "Percent %",
+  ratio: "Ratio x",
+};
+
+export function columnFormatLabel(format: ColumnFormat, locale: Locale = "zh"): string {
+  return locale === "en" ? COLUMN_FORMATS_EN[format] : COLUMN_FORMATS[format];
+}
 
 export const MAX_COLUMNS = 6;
 
@@ -43,6 +54,16 @@ export const COLUMN_EXAMPLES: ColumnExample[] = [
   { title: "月线 RSI(14)", label: "月RSI", formula: "rsi(close, 14)", tf: "M", format: "number" },
   { title: "20 周量比", label: "量比", formula: "volume / sma(volume, 20)", tf: "W", format: "ratio" },
 ];
+
+const COLUMN_EXAMPLES_EN: ColumnExample[] = [
+  { title: "% vs 200W MA", label: "vs 200W", formula: "(close / sma(close, 200) - 1) * 100", tf: "W", format: "pct" },
+  { title: "Monthly RSI(14)", label: "M RSI", formula: "rsi(close, 14)", tf: "M", format: "number" },
+  { title: "20W Vol Ratio", label: "Vol R", formula: "volume / sma(volume, 20)", tf: "W", format: "ratio" },
+];
+
+export function columnExamples(locale: Locale = "zh"): ColumnExample[] {
+  return locale === "en" ? COLUMN_EXAMPLES_EN : COLUMN_EXAMPLES;
+}
 
 /** Generate a short unique column id that does not collide with `taken`. */
 export function newColumnId(taken: Iterable<string> = []): string {

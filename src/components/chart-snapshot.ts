@@ -8,8 +8,9 @@
  * read from the page, so the picture follows the color scheme and the up/down convention. Only
  * the picture is signed, never the chart on the page.
  */
-import { BRAND, SLOGAN, bareUrl } from "@/lib/brand";
+import { BRAND, bareUrl, brandSlogan } from "@/lib/brand";
 import { fmtPct, fmtPrice } from "@/lib/format";
+import type { Locale } from "@/lib/i18n";
 import type { Timeframe } from "@/lib/symbols";
 import type { CompareEntry } from "@/lib/vault";
 import { MONO, SANS, type ChartCapture, type LegendIndicator } from "./chart-types";
@@ -34,12 +35,15 @@ export interface SnapshotInfo {
   names: Record<string, string>;
   labels: Record<string, string>;
   hiddenIndicators: string[];
+  locale?: Locale;
 }
 
 type Colors = Record<"card" | "fg" | "muted" | "line" | "up" | "down", string>;
 
 export async function renderSnapshot(capture: ChartCapture, info: SnapshotInfo): Promise<Blob> {
-  const [chart, logo] = await Promise.all([loadImage(capture.url), loadImage("/icon.svg")]);
+  const locale = info.locale ?? "zh";
+  const failMsg = locale === "en" ? "Failed to generate image" : "生成图片失败";
+  const [chart, logo] = await Promise.all([loadImage(capture.url, failMsg), loadImage("/icon.svg", failMsg)]);
   const scale = chart.naturalWidth / capture.width;
   const width = capture.width;
   const canvas = document.createElement("canvas");
@@ -47,7 +51,7 @@ export async function renderSnapshot(capture: ChartCapture, info: SnapshotInfo):
   const style = getComputedStyle(document.documentElement);
   const c = Object.fromEntries(["card", "fg", "muted", "line", "up", "down"].map((k) => [k, style.getPropertyValue(`--${k}`).trim()])) as Colors;
   // the info bar grows by the lines it wraps into and pushes the chart down
-  const header = headerLayout(ctx, info, c, width);
+  const header = headerLayout(ctx, info, c, width, locale);
   const top = header.height;
   const height = top + capture.height + FOOTER;
   canvas.width = Math.round(width * scale);
@@ -59,11 +63,11 @@ export async function renderSnapshot(capture: ChartCapture, info: SnapshotInfo):
   ctx.drawImage(chart, 0, top, capture.width, capture.height);
   drawLegend(ctx, capture, info, c, top);
   header.draw();
-  drawFooter(ctx, logo, info.url, c, width, height);
+  drawFooter(ctx, logo, info.url, c, width, height, locale);
   ctx.fillStyle = c.line;
   ctx.fillRect(0, top - 1, width, 1);
   ctx.fillRect(0, top + capture.height, width, 1);
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("生成图片失败"))), "image/png"));
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(failMsg))), "image/png"));
 }
 
 /** TradingView names a snapshot after the symbol and the moment: `NVDA_2026-10-09_10-30-00.png`. */
@@ -73,11 +77,11 @@ export function snapshotFileName(ticker: string): string {
   return `${ticker.replace(/[^A-Za-z0-9.-]+/g, "_")}_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.png`;
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, failMsg: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("生成图片失败"));
+    img.onerror = () => reject(new Error(failMsg));
     img.src = src;
   });
 }
@@ -96,10 +100,10 @@ function measure(ctx: CanvasRenderingContext2D, text: string, font: string): num
 }
 
 /** The last bar's day, or the three days / week / month / quarter / year it covers. */
-function barDate(timestamp: number, tf: Timeframe): string {
+function barDate(timestamp: number, tf: Timeframe, locale: Locale): string {
   const iso = new Date(timestamp).toISOString();
-  if (tf === "3D") return `${iso.slice(0, 10)} 起 3 日`;
-  if (tf === "W") return `${iso.slice(0, 10)} 当周`;
+  if (tf === "3D") return locale === "en" ? `3D from ${iso.slice(0, 10)}` : `${iso.slice(0, 10)} 起 3 日`;
+  if (tf === "W") return locale === "en" ? `Week of ${iso.slice(0, 10)}` : `${iso.slice(0, 10)} 当周`;
   if (tf === "M") return iso.slice(0, 7);
   if (tf === "Q") return `${iso.slice(0, 4)} Q${Math.ceil(Number(iso.slice(5, 7)) / 3)}`;
   if (tf === "Y") return iso.slice(0, 4);
@@ -156,11 +160,11 @@ function drawLine(ctx: CanvasRenderingContext2D, line: Token[], x: number, y: nu
  * on the right), then OHLC and the change. Nothing is cut: what does not fit wraps onto the next
  * line, the change (amount and percentage together) first.
  */
-function headerLayout(ctx: CanvasRenderingContext2D, info: SnapshotInfo, c: Colors, width: number) {
+function headerLayout(ctx: CanvasRenderingContext2D, info: SnapshotInfo, c: Colors, width: number, locale: Locale) {
   const { last } = info;
   const small = `12px ${SANS}`;
   const mono = `12px ${MONO}`;
-  const date = last ? barDate(last.timestamp, info.tf) : "";
+  const date = last ? barDate(last.timestamp, info.tf, locale) : "";
   const dateWidth = measure(ctx, date, mono);
   const full = width - 2 * PAD;
 
@@ -175,7 +179,8 @@ function headerLayout(ctx: CanvasRenderingContext2D, info: SnapshotInfo, c: Colo
   if (last) {
     const tone = (v: number) => (v > 0 ? c.up : v < 0 ? c.down : c.muted);
     const px = (v: number) => fmtPrice(v, info.pricePrecision);
-    for (const [label, value] of [["开", last.open], ["高", last.high], ["低", last.low], ["收", last.close]] as const) {
+    const ohlc = locale === "en" ? ([["O", last.open], ["H", last.high], ["L", last.low], ["C", last.close]] as const) : ([["开", last.open], ["高", last.high], ["低", last.low], ["收", last.close]] as const);
+    for (const [label, value] of ohlc) {
       prices.push({ pieces: [{ text: label, font: small, color: c.muted }, { text: px(value), font: mono, color: tone(last.close - last.open), pad: 3 }], gap: 10 });
     }
     if (info.prevClose) {
@@ -255,16 +260,17 @@ function drawLegend(ctx: CanvasRenderingContext2D, capture: ChartCapture, info: 
 }
 
 /** Logo, name and slogan on the left, the address on the right; a narrow picture drops the slogan, then the path. */
-function drawFooter(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, url: string, c: Colors, width: number, height: number) {
+function drawFooter(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, url: string, c: Colors, width: number, height: number, locale: Locale) {
   const mid = height - FOOTER / 2;
   ctx.drawImage(logo, PAD, mid - 9, 18, 18);
   const x = put(ctx, BRAND, PAD + 26, mid + 4.5, `13px ${MONO}`, c.fg);
   const urlFont = `11px ${MONO}`;
   const sloganFont = `11px ${SANS}`;
+  const slogan = brandSlogan(locale);
   const address = bareUrl(url);
   const room = width - PAD - x - 16;
   const shown = [address, address.split("/")[0]].find((t) => measure(ctx, t, urlFont) <= room);
   const urlWidth = shown ? measure(ctx, shown, urlFont) : 0;
-  if (measure(ctx, SLOGAN, sloganFont) + 10 + urlWidth <= room) put(ctx, SLOGAN, x + 10, mid + 4, sloganFont, c.muted);
+  if (measure(ctx, slogan, sloganFont) + 10 + urlWidth <= room) put(ctx, slogan, x + 10, mid + 4, sloganFont, c.muted);
   if (shown) put(ctx, shown, width - PAD - urlWidth, mid + 4, urlFont, c.muted);
 }

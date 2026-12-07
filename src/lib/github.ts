@@ -8,6 +8,7 @@
  */
 import crypto from "node:crypto";
 import { FROM_APP_LABEL, githubClientId, publicUrl } from "./app-info";
+import type { Locale } from "./i18n";
 import { getSession, readJson, updateSession, type Session } from "./secrets";
 
 const API = "https://api.github.com";
@@ -34,46 +35,54 @@ export function describeFailure(
     detail,
     rateLimited = false,
     otherClient = false,
-  }: { repo?: string; detail?: string; rateLimited?: boolean; /** the token came from a web login through a client that is not the feedback App */ otherClient?: boolean } = {},
+    locale = "zh",
+  }: { repo?: string; detail?: string; rateLimited?: boolean; /** the token came from a web login through a client that is not the feedback App */ otherClient?: boolean; locale?: Locale } = {},
 ): string {
-  const what = detail ? `（${detail}）` : "";
-  const where = repo ?? "仓库";
+  const en = locale === "en";
+  const what = detail ? (en ? ` (${detail})` : `（${detail}）`) : "";
+  const where = repo ?? (en ? "the repository" : "仓库");
   switch (true) {
     case status === 401:
-      return "GitHub 返回 401：登录已过期，请重新登录";
+      return en ? "GitHub returned 401: session expired, please sign in again" : "GitHub 返回 401：登录已过期，请重新登录";
     case status === 403 && rateLimited:
-      return "GitHub 返回 403：请求太频繁，稍后再试";
+      return en ? "GitHub returned 403: rate limit exceeded, please try again later" : "GitHub 返回 403：请求太频繁，稍后再试";
     // a web login through another client (an OAuth App without a scope) only says who someone is:
     // its token opens no issue, wherever the feedback App is installed
     case (status === 403 || status === 404) && otherClient:
-      return `GitHub 返回 ${status}：这次登录的授权不能在 ${where} 上开 issue（网页登录只确认身份，没有开 issue 的权限）${what}。可以改在 GitHub 网页上提交`;
+      return en
+        ? `GitHub returned ${status}: this sign-in session does not have permission to open issues on ${where} (web sign-in verifies identity only)${what}. You can submit on GitHub instead.`
+        : `GitHub 返回 ${status}：这次登录的授权不能在 ${where} 上开 issue（网页登录只确认身份，没有开 issue 的权限）${what}。可以改在 GitHub 网页上提交`;
     case status === 403:
-      return `GitHub 返回 403：你的账号不能在 ${where} 上开 issue（hebi8/market 的 GitHub App 没装在这个仓库，或账号被仓库限制）${what}。可以改在 GitHub 网页上提交`;
+      return en
+        ? `GitHub returned 403: your account cannot open issues on ${where} (the hebi8/market GitHub App may not be installed there, or access is restricted)${what}. You can submit on GitHub instead.`
+        : `GitHub 返回 403：你的账号不能在 ${where} 上开 issue（hebi8/market 的 GitHub App 没装在这个仓库，或账号被仓库限制）${what}。可以改在 GitHub 网页上提交`;
     case status === 404:
-      return `GitHub 返回 404：找不到 ${where}，或者 hebi8/market 的 GitHub App 没有安装到这个仓库。可以改在 GitHub 网页上提交`;
+      return en
+        ? `GitHub returned 404: ${where} was not found, or the hebi8/market GitHub App is not installed there. You can submit on GitHub instead.`
+        : `GitHub 返回 404：找不到 ${where}，或者 hebi8/market 的 GitHub App 没有安装到这个仓库。可以改在 GitHub 网页上提交`;
     case status === 410:
-      return `GitHub 返回 410：${where} 关闭了 issue`;
+      return en ? `GitHub returned 410: issues are disabled on ${where}` : `GitHub 返回 410：${where} 关闭了 issue`;
     case status === 422:
-      return `GitHub 返回 422：内容没通过校验${what}`;
+      return en ? `GitHub returned 422: validation failed${what}` : `GitHub 返回 422：内容没通过校验${what}`;
     case status >= 500:
-      return `GitHub 返回 ${status}：GitHub 暂时不可用，稍后再试`;
+      return en ? `GitHub returned ${status}: GitHub is temporarily unavailable, please try again later` : `GitHub 返回 ${status}：GitHub 暂时不可用，稍后再试`;
     default:
-      return `GitHub 返回 ${status}${what}`;
+      return en ? `GitHub returned ${status}${what}` : `GitHub 返回 ${status}${what}`;
   }
 }
 
-async function send(url: string, init: RequestInit): Promise<Response> {
+async function send(url: string, init: RequestInit, locale: Locale = "zh"): Promise<Response> {
   try {
     return await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(20000) });
   } catch (err) {
-    throw new GitHubError(0, `连不上 GitHub：${err instanceof Error ? err.message : String(err)}`);
+    throw new GitHubError(0, locale === "en" ? `Could not reach GitHub: ${err instanceof Error ? err.message : String(err)}` : `连不上 GitHub：${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 /** REST API call; non-2xx throws `GitHubError`. `repo` and `otherClient` only flavour the error messages. */
 export async function api<T>(
   path: string,
-  { method = "GET", token, body, repo, otherClient }: { method?: string; token?: string | null; body?: unknown; repo?: string; otherClient?: boolean } = {},
+  { method = "GET", token, body, repo, otherClient, locale = "zh" }: { method?: string; token?: string | null; body?: unknown; repo?: string; otherClient?: boolean; locale?: Locale } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
@@ -82,7 +91,7 @@ export async function api<T>(
   };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const res = await send(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await send(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, locale);
   const text = await res.text();
   let json: unknown = null;
   try {
@@ -95,7 +104,7 @@ export async function api<T>(
     const first = detail?.errors?.[0];
     const message = [detail?.message, first?.message ?? (first ? `${first.field ?? ""} ${first.code ?? ""}`.trim() : null)].filter(Boolean).join(" · ");
     const rateLimited = res.headers.get("x-ratelimit-remaining") === "0";
-    throw new GitHubError(res.status, describeFailure(res.status, { repo, detail: message || undefined, rateLimited, otherClient }), !rateLimited && [403, 404, 410].includes(res.status));
+    throw new GitHubError(res.status, describeFailure(res.status, { repo, detail: message || undefined, rateLimited, otherClient, locale }), !rateLimited && [403, 404, 410].includes(res.status));
   }
   return json as T;
 }
@@ -169,17 +178,21 @@ interface OAuthReply {
 }
 
 /** POST a form to github.com/login/…; GitHub reports OAuth errors as 200 (sometimes 4xx) + `error`. */
-async function oauthPost<T extends { error?: string; error_description?: string }>(path: string, params: Record<string, string>): Promise<{ status: number; json: T | null }> {
-  const res = await send(`${WEB}${path}`, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "hebi8-market" },
-    body: new URLSearchParams(params).toString(),
-  });
+async function oauthPost<T extends { error?: string; error_description?: string }>(path: string, params: Record<string, string>, locale: Locale = "zh"): Promise<{ status: number; json: T | null }> {
+  const res = await send(
+    `${WEB}${path}`,
+    {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "hebi8-market" },
+      body: new URLSearchParams(params).toString(),
+    },
+    locale,
+  );
   const json = (await res.json().catch(() => null)) as T | null;
   // a known OAuth error is the caller's to interpret (slow_down etc. may come with a 4xx)
   if (!res.ok && !(json?.error && json.error in OAUTH_ERRORS) && !(json?.error && DEVICE_STATES.has(json.error))) {
     if (res.status === 404) log(UNKNOWN_CLIENT_CHECK);
-    throw new GitHubError(res.status, res.status === 404 ? UNKNOWN_CLIENT : describeFailure(res.status));
+    throw new GitHubError(res.status, res.status === 404 ? unknownClient(locale) : describeFailure(res.status, { locale }));
   }
   return { status: res.status, json };
 }
@@ -189,26 +202,38 @@ const log = (msg: string) => console.warn(`[hebi8m] github: ${msg}`);
 // A wrong setup is not for the person logging in to fix: they are told to ask whoever runs the
 // instance, and which setting to check goes to the server log.
 const UNKNOWN_CLIENT = "GitHub 不认识这个应用，请联系部署的人检查登录配置";
+const UNKNOWN_CLIENT_EN = "GitHub does not recognize this app. Contact the instance owner to check sign-in configuration.";
+const unknownClient = (locale: Locale) => (locale === "en" ? UNKNOWN_CLIENT_EN : UNKNOWN_CLIENT);
 const UNKNOWN_CLIENT_CHECK = "GitHub 不认识 client id：检查 app-info.ts 的 GITHUB_APP_CLIENT_ID 或 HEBI8_GITHUB_CLIENT_ID；网页登录检查 github-oauth.json 的 client_id 和 client_secret";
 const DEVICE_STATES = new Set(["authorization_pending", "slow_down", "expired_token", "access_denied"]);
 
-/** OAuth error → status, what the UI shows, and for a wrong setup what the log says to check. */
-const OAUTH_ERRORS: Record<string, [number, string, string?]> = {
-  device_flow_disabled: [400, "GitHub App 没有开启 Device Flow（App 设置 → 勾选 Enable Device Flow）"],
-  incorrect_client_credentials: [400, UNKNOWN_CLIENT, UNKNOWN_CLIENT_CHECK],
-  bad_refresh_token: [401, "GitHub 返回 401：登录已过期，请重新登录"],
-  unverified_user_email: [403, "GitHub 账号的邮箱还没验证"],
-  incorrect_device_code: [400, "登录代码无效，请重新登录"],
-  bad_verification_code: [400, "GitHub 的授权码无效或已过期，请重新登录"],
-  redirect_uri_mismatch: [400, "GitHub 不接受这次登录的回调地址，请联系部署的人检查登录配置", "回调地址和 GitHub 上登记的不一致：检查 github-oauth.json 的 origins 和 App 的 Callback URL"],
-  unsupported_grant_type: [400, "GitHub 不接受这种登录方式"],
+/** OAuth error → status, zh message, en message, and for a wrong setup what the log says to check. */
+const OAUTH_ERRORS: Record<string, [number, string, string, string?]> = {
+  device_flow_disabled: [400, "GitHub App 没有开启 Device Flow（App 设置 → 勾选 Enable Device Flow）", "Device Flow is disabled on this GitHub App (App settings → Enable Device Flow)"],
+  incorrect_client_credentials: [400, UNKNOWN_CLIENT, UNKNOWN_CLIENT_EN, UNKNOWN_CLIENT_CHECK],
+  bad_refresh_token: [401, "GitHub 返回 401：登录已过期，请重新登录", "GitHub returned 401: session expired, please sign in again"],
+  unverified_user_email: [403, "GitHub 账号的邮箱还没验证", "Your GitHub account email is not verified"],
+  incorrect_device_code: [400, "登录代码无效，请重新登录", "Invalid sign-in code, please sign in again"],
+  bad_verification_code: [400, "GitHub 的授权码无效或已过期，请重新登录", "GitHub authorization code is invalid or expired, please sign in again"],
+  redirect_uri_mismatch: [
+    400,
+    "GitHub 不接受这次登录的回调地址，请联系部署的人检查登录配置",
+    "GitHub rejected the callback URL for this sign-in. Contact the instance owner to check sign-in configuration.",
+    "回调地址和 GitHub 上登记的不一致：检查 github-oauth.json 的 origins 和 App 的 Callback URL",
+  ],
+  unsupported_grant_type: [400, "GitHub 不接受这种登录方式", "GitHub does not accept this sign-in method"],
 };
 
-const oauthFailure = (reply: { error?: string; error_description?: string } | null) => {
+const oauthFailure = (reply: { error?: string; error_description?: string } | null, locale: Locale = "zh") => {
   const known = reply?.error ? OAUTH_ERRORS[reply.error] : undefined;
-  if (known?.[2]) log(known[2]);
-  if (known) return new GitHubError(known[0], known[1]);
-  return new GitHubError(400, `GitHub 登录失败：${reply?.error_description ?? reply?.error ?? "没有返回 token"}`);
+  if (known?.[3]) log(known[3]);
+  if (known) return new GitHubError(known[0], locale === "en" ? known[2] : known[1]);
+  return new GitHubError(
+    400,
+    locale === "en"
+      ? `GitHub sign-in failed: ${reply?.error_description ?? reply?.error ?? "no token returned"}`
+      : `GitHub 登录失败：${reply?.error_description ?? reply?.error ?? "没有返回 token"}`,
+  );
 };
 
 function tokensFrom(json: OAuthReply, now: number): UserTokens {
@@ -355,15 +380,17 @@ export interface DeviceStart {
 }
 
 /** Ask GitHub for a user code; the device code stays here, the browser gets a random flow id. */
-export async function startDeviceFlow(clientId: string, now = Date.now()): Promise<DeviceStart> {
-  if (!clientId) throw new GitHubError(400, "反馈未启用：没有配置 GitHub App 的 client id");
+export async function startDeviceFlow(clientId: string, now = Date.now(), locale: Locale = "zh"): Promise<DeviceStart> {
+  const en = locale === "en";
+  if (!clientId) throw new GitHubError(400, en ? "Feedback is not enabled: GitHub App client id is not configured" : "反馈未启用：没有配置 GitHub App 的 client id");
   pruneFlows(now);
-  if (flows.size >= MAX_FLOWS) throw new GitHubError(429, "同时进行的登录太多，稍后再试");
+  if (flows.size >= MAX_FLOWS) throw new GitHubError(429, en ? "Too many concurrent sign-ins, please try again later" : "同时进行的登录太多，稍后再试");
   const { json } = await oauthPost<{ device_code?: string; user_code?: string; verification_uri?: string; expires_in?: number; interval?: number; error?: string; error_description?: string }>(
     "/login/device/code",
     { client_id: clientId },
+    locale,
   );
-  if (!json?.device_code || !json.user_code) throw oauthFailure(json);
+  if (!json?.device_code || !json.user_code) throw oauthFailure(json, locale);
   // only ever send people to github.com
   const verificationUri = typeof json.verification_uri === "string" && json.verification_uri.startsWith(`${WEB}/`) ? json.verification_uri : `${WEB}/login/device`;
   const interval = Math.max(1, Number(json.interval) || 5);
@@ -384,7 +411,7 @@ export type DevicePoll =
  * asked for (an early call just answers `pending`). `authorization_pending` waits, `slow_down`
  * adds 5 seconds, `expired_token` / `access_denied` end the flow.
  */
-export async function pollDeviceFlow(flowId: string, now = Date.now()): Promise<DevicePoll> {
+export async function pollDeviceFlow(flowId: string, now = Date.now(), locale: Locale = "zh"): Promise<DevicePoll> {
   const flow = typeof flowId === "string" ? flows.get(flowId) : undefined;
   if (!flow || flow.expiresAt <= now) {
     if (flow) flows.delete(flowId);
@@ -395,11 +422,15 @@ export async function pollDeviceFlow(flowId: string, now = Date.now()): Promise<
   flow.nextPollAt = now + flow.interval * 1000;
   let json: OAuthReply | null;
   try {
-    ({ json } = await oauthPost<OAuthReply>("/login/oauth/access_token", {
-      client_id: flow.clientId,
-      device_code: flow.deviceCode,
-      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-    }));
+    ({ json } = await oauthPost<OAuthReply>(
+      "/login/oauth/access_token",
+      {
+        client_id: flow.clientId,
+        device_code: flow.deviceCode,
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      },
+      locale,
+    ));
   } catch (err) {
     // network trouble: keep the flow, try again next interval
     if (err instanceof GitHubError && err.status === 0) return { status: "pending", interval: flow.interval };
@@ -425,30 +456,34 @@ export async function pollDeviceFlow(flowId: string, now = Date.now()): Promise<
       return { status: "denied" };
     default:
       flows.delete(flowId);
-      throw oauthFailure(json);
+      throw oauthFailure(json, locale);
   }
 }
 
-/** 取消: forget the pending login. */
+/** Cancel: forget the pending login. */
 export function cancelDeviceFlow(flowId: unknown): void {
   if (typeof flowId === "string") flows.delete(flowId);
 }
 
 // ---------------------------------------------------------------------------- user token
 
-export function getUser(token: string): Promise<{ login: string; avatar_url: string }> {
-  return api<{ login: string; avatar_url: string }>("/user", { token });
+export function getUser(token: string, locale: Locale = "zh"): Promise<{ login: string; avatar_url: string }> {
+  return api<{ login: string; avatar_url: string }>("/user", { token, locale });
 }
 
 /** Device-flow tokens refresh with the client id alone; the web login's need its client secret too. */
-export async function refreshUserToken(clientId: string, clientSecret: string | null, refreshToken: string, now = Date.now()): Promise<UserTokens> {
-  const { json } = await oauthPost<OAuthReply>("/login/oauth/access_token", {
-    client_id: clientId,
-    ...(clientSecret ? { client_secret: clientSecret } : {}),
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-  });
-  if (!json?.access_token) throw oauthFailure(json);
+export async function refreshUserToken(clientId: string, clientSecret: string | null, refreshToken: string, now = Date.now(), locale: Locale = "zh"): Promise<UserTokens> {
+  const { json } = await oauthPost<OAuthReply>(
+    "/login/oauth/access_token",
+    {
+      client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+    },
+    locale,
+  );
+  if (!json?.access_token) throw oauthFailure(json, locale);
   return tokensFrom(json, now);
 }
 
@@ -462,20 +497,29 @@ const REFRESH_MARGIN_MS = 5 * 60 * 1000;
  * find the token expired at the same time share one renewal: a second one of its own would be
  * refused and end the login the first had just kept.
  */
-export async function userToken(clientId: string, sessionId: string | undefined): Promise<{ token: string; session: Session }> {
+export async function userToken(clientId: string, sessionId: string | undefined, locale: Locale = "zh"): Promise<{ token: string; session: Session }> {
+  const en = locale === "en";
   const session = getSession(sessionId);
-  if (!session || !sessionId) throw new GitHubError(401, "还没有登录 GitHub");
-  if (!session.access_token) throw new GitHubError(403, "这台设备的登录是从其他设备带过来的，没有 GitHub 的授权：用 GitHub 登录一次才能在应用里提交。也可以改在 GitHub 网页上提交", true);
+  if (!session || !sessionId) throw new GitHubError(401, en ? "Not signed in to GitHub" : "还没有登录 GitHub");
+  if (!session.access_token) {
+    throw new GitHubError(
+      403,
+      en
+        ? "This device was signed in from another device without GitHub authorization. Sign in with GitHub once to submit directly from the app, or submit on GitHub instead."
+        : "这台设备的登录是从其他设备带过来的，没有 GitHub 的授权：用 GitHub 登录一次才能在应用里提交。也可以改在 GitHub 网页上提交",
+      true,
+    );
+  }
   if (!session.access_expires_at || session.access_expires_at - REFRESH_MARGIN_MS > Date.now()) return { token: session.access_token, session };
   if (!session.refresh_token || (session.refresh_expires_at && session.refresh_expires_at < Date.now())) {
-    throw new GitHubError(401, "GitHub 返回 401：登录已过期，请重新登录");
+    throw new GitHubError(401, en ? "GitHub returned 401: session expired, please sign in again" : "GitHub 返回 401：登录已过期，请重新登录");
   }
   const web = session.web_client ? webClient() : null;
   // the web login's client was replaced or removed: nothing can renew its tokens
-  if (session.web_client && web?.clientId !== session.web_client) throw new GitHubError(401, "登录已过期，请重新登录");
+  if (session.web_client && web?.clientId !== session.web_client) throw new GitHubError(401, en ? "Session expired, please sign in again" : "登录已过期，请重新登录");
   let renewal = renewals.get(sessionId);
   if (!renewal) {
-    renewal = refreshUserToken(web?.clientId ?? clientId, web?.clientSecret ?? null, session.refresh_token)
+    renewal = refreshUserToken(web?.clientId ?? clientId, web?.clientSecret ?? null, session.refresh_token, Date.now(), locale)
       .then((tokens) => {
         updateSession(sessionId, tokens);
         return tokens;
@@ -489,7 +533,7 @@ export async function userToken(clientId: string, sessionId: string | undefined)
   } catch (err) {
     // anything but a network hiccup means this login is over
     if (err instanceof GitHubError && err.status === 0) throw err;
-    throw new GitHubError(401, "登录已过期，请重新登录");
+    throw new GitHubError(401, en ? "Session expired, please sign in again" : "登录已过期，请重新登录");
   }
   return { token: next.access_token, session: { ...session, ...next } };
 }
@@ -503,8 +547,8 @@ export interface CreatedIssue {
 }
 
 /** Open the issue as the logged-in user (they are the author). No labels: the repo's workflow adds them. */
-export function createIssue(token: string, repo: string, issue: { title: string; body: string }, otherClient = false): Promise<CreatedIssue> {
-  return api<CreatedIssue>(`/repos/${repo}/issues`, { method: "POST", token, body: { title: issue.title, body: issue.body }, repo, otherClient });
+export function createIssue(token: string, repo: string, issue: { title: string; body: string }, otherClient = false, locale: Locale = "zh"): Promise<CreatedIssue> {
+  return api<CreatedIssue>(`/repos/${repo}/issues`, { method: "POST", token, body: { title: issue.title, body: issue.body }, repo, otherClient, locale });
 }
 
 export interface IssueSummary {
@@ -521,17 +565,17 @@ const RECENT_TTL_MS = 60 * 1000;
  * The latest in-app reports, newest first, pull requests excluded; with the user's token when
  * there is one (higher rate limit), else anonymously (public repo). Cached 60 s per repo.
  */
-export async function recentFromAppIssues(repo: string, token: string | null, count = 5, now = Date.now()): Promise<IssueSummary[]> {
+export async function recentFromAppIssues(repo: string, token: string | null, count = 5, now = Date.now(), locale: Locale = "zh"): Promise<IssueSummary[]> {
   const hit = recentCache.get(repo);
   if (hit && now - hit.at < RECENT_TTL_MS) return hit.issues;
   const path = `/repos/${repo}/issues?labels=${encodeURIComponent(FROM_APP_LABEL)}&state=all&sort=created&direction=desc&per_page=${count + 5}`;
   let list: (IssueSummary & { pull_request?: unknown })[];
   try {
-    list = await api(path, { token, repo });
+    list = await api(path, { token, repo, locale });
   } catch (err) {
     // a user token the App cannot use here: the list is public anyway
     if (!token || !(err instanceof GitHubError) || err.status === 0) throw err;
-    list = await api(path, { repo });
+    list = await api(path, { repo, locale });
   }
   const issues = list
     .filter((i) => !i.pull_request)

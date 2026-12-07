@@ -29,6 +29,7 @@ import { customIndicators } from "@/indicators/custom";
 import type { RefSeries } from "@/indicators/formula";
 import type { BarsTail, ChartBar } from "@/lib/api-types";
 import type { ChartStyle, LineOverride } from "@/lib/config";
+import type { Locale } from "@/lib/i18n";
 import { barCloseAt, fmtCountdown, type SessionClock } from "@/lib/session";
 import { pricePrecision as calcPricePrecision } from "@/lib/stats";
 import type { Timeframe } from "@/lib/symbols";
@@ -37,7 +38,7 @@ import { ChartLegend, createLegendStore, type ChartLegendProps } from "./ChartLe
 import { indicatorLines, styleRows } from "./indicator-style";
 import { IconAlarm } from "./chart-icons";
 import { timeAxisBarSpace } from "./chart-gestures";
-import { annotationLayout, registerDrawingTemplates, setOverlayChart, setOverlayTheme, snapToBar, textOf, textSizeOf } from "./chart-overlays";
+import { annotationLayout, registerDrawingTemplates, setOverlayChart, setOverlayLocale, setOverlayTheme, snapToBar, textOf, textSizeOf } from "./chart-overlays";
 import { LOG_AXIS } from "./log-axis";
 import { extensionOf, historyOf, record, redo, TREND_LINES, undo, withExtension, type History } from "./drawing-edit";
 import {
@@ -58,6 +59,7 @@ import { dashOf, drawingStyles, lineOf, withAlpha } from "./drawing-style";
 import { FIB_DRAWINGS, cleanFibSettings, fibSettingsOf, type FibTemplate } from "./fib";
 import { COMPARE_COLORS, DRAW_DONE, MEASURE_TOOL, MONO, OPEN_DRAWINGS, SANS, SCALED_DRAWINGS, SUBPANE_DRAWINGS, TEXT_DRAWINGS, type ChartControl, type IndicatorLine, type IndicatorSpec, type LegendValue } from "./chart-types";
 import { DrawingSettings, DrawingToolbar, TextEditor, type DrawingChange, type DrawingInfo, type DrawingPreview } from "./DrawingToolbar";
+import { useLocale } from "./UiProvider";
 
 export interface DrawingModes {
   magnet: boolean;
@@ -397,14 +399,24 @@ function restyleLines(chart: Chart, id: string | null, own: LineOverride[] | und
   if (lines) chart.overrideIndicator({ name: ind.name, paneId: ind.paneId, styles: { lines } });
 }
 
-/** The 样式 page's rows of an indicator on the chart (with `params`: the lines those would draw), or of one drawing `titles`. */
-function defaultLines(chart: Chart, name: string, from: { params?: number[]; titles?: string[] }): IndicatorLine[] | null {
+const FIGURE_TITLES_EN: Record<string, string> = {
+  "距高点 %": "Drawdown %",
+};
+
+function figureTitle(raw: string, locale: Locale): string {
+  const clean = raw.replace(/:\s*$/, "");
+  return locale === "en" && Object.hasOwn(FIGURE_TITLES_EN, clean) ? FIGURE_TITLES_EN[clean] : clean;
+}
+
+/** The Style page's rows of an indicator on the chart (with `params`: the lines those would draw), or of one drawing `titles`. */
+function defaultLines(chart: Chart, name: string, from: { params?: number[]; titles?: string[] }, locale: Locale): IndicatorLine[] | null {
   const ind = from.titles ? { figures: from.titles.map((title) => ({ key: title, title, type: "line" })) } : chart.getIndicators({ name }).find((i) => !isCompare(i.name));
-  return ind ? styleRows(chart.getStyles().indicator.lines, ind as Parameters<typeof styleRows>[1], from.params) : null;
+  const rows = ind ? styleRows(chart.getStyles().indicator.lines, ind as Parameters<typeof styleRows>[1], from.params) : null;
+  return rows ? rows.map((r) => ({ ...r, title: figureTitle(r.title, locale) })) : null;
 }
 
 /** Values at `idx` as KLineChart's own tooltip would show them: one per titled figure, in the figure's color. */
-function indicatorValues(chart: Chart, ind: Indicator, idx: number, pricePrecision: number, bar: ChartBar | undefined): LegendValue[] {
+function indicatorValues(chart: Chart, ind: Indicator, idx: number, pricePrecision: number, bar: ChartBar | undefined, locale: Locale): LegendValue[] {
   const defaults = chart.getStyles().indicator;
   const own = (ind.styles ?? {}) as Partial<IndicatorStyle>;
   const lists = {
@@ -437,7 +449,7 @@ function indicatorValues(chart: Chart, ind: Indicator, idx: number, pricePrecisi
     // price-scale lines follow the symbol; oscillators get two decimals unless the values are tiny
     const precision = ind.series === "price" ? pricePrecision : typeof v === "number" && Math.abs(v) >= 1 ? Math.min(ind.precision, 2) : ind.precision;
     values.push({
-      title: figure.title.replace(/:\s*$/, ""),
+      title: figureTitle(figure.title, locale),
       text: typeof v === "number" && Number.isFinite(v) ? fmtValue(v, precision, ind.shouldFormatBigNumber) : "—",
       color,
     });
@@ -480,6 +492,9 @@ export function KChart({
   onSaveFibTemplate,
   onDeleteFibTemplate,
 }: KChartProps) {
+  const locale = useLocale();
+  const en = locale === "en";
+  const localeRef = useRef<Locale>(locale);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
   const barsRef = useRef<ChartBar[]>([]);
@@ -566,7 +581,7 @@ export function KChart({
     const indicators = chart.getIndicators().flatMap((ind) => {
       if (!(ind.paneId in paneTops)) paneTops[ind.paneId] = chart.getSize(ind.paneId)?.top ?? 0;
       if (isCompare(ind.name)) return [];
-      return [{ name: ind.name, paneId: ind.paneId, params: ind.calcParams as number[], values: indicatorValues(chart, ind, idx, precisionRef.current, bar) }];
+      return [{ name: ind.name, paneId: ind.paneId, params: ind.calcParams as number[], values: indicatorValues(chart, ind, idx, precisionRef.current, bar, localeRef.current) }];
     });
     syncGap();
     // keep a selected sub-pane toolbar and any open text editor glued to their pane after layout / pane drag / resize
@@ -1390,8 +1405,9 @@ export function KChart({
     const el = containerRef.current;
     if (!el) return;
     registerTemplates();
+    setOverlayLocale(localeRef.current);
     const chart = init(el, {
-      locale: "zh-CN",
+      locale: localeRef.current === "en" ? "en-US" : "zh-CN",
       timezone: "UTC",
       layout: { pane: { height: SUB_PANE_HEIGHT, minHeight: SUB_PANE_MIN_HEIGHT }, barSpaceLimit: { min: MIN_BAR_SPACE, max: MAX_BAR_SPACE } },
     });
@@ -1662,7 +1678,7 @@ export function KChart({
         chart.scrollToRealTime();
         return space >= MIN_BAR_SPACE;
       },
-      indicatorLines: (name, from = {}) => (chartRef.current ? defaultLines(chartRef.current, name, from) : null),
+      indicatorLines: (name, from = {}) => (chartRef.current ? defaultLines(chartRef.current, name, from, localeRef.current) : null),
       undo: () => applyHistory(undo(historyRef.current)),
       redo: () => applyHistory(redo(historyRef.current)),
       dialogOpen: () => settingsOpenRef.current,
@@ -1951,6 +1967,16 @@ export function KChart({
   }, [alertKey, bars, symbolKey, tf, clearSeq]);
 
   useEffect(() => {
+    localeRef.current = locale;
+    setOverlayLocale(locale);
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.setLocale(locale === "en" ? "en-US" : "zh-CN");
+    scheduleLegend();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scheduleLegend reads refs
+  }, [locale]);
+
+  useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
     const onKey = (e: KeyboardEvent) => {
@@ -2051,7 +2077,7 @@ export function KChart({
                   setMenu(null);
                 }}
               >
-                设置…
+                {en ? "Settings…" : "设置…"}
               </button>
               <button
                 role="menuitem"
@@ -2061,7 +2087,7 @@ export function KChart({
                   setMenu(null);
                 }}
               >
-                {menu.locked ? "解锁" : "锁定"}
+                {menu.locked ? (en ? "Unlock" : "解锁") : en ? "Lock" : "锁定"}
               </button>
               <button
                 role="menuitem"
@@ -2071,7 +2097,7 @@ export function KChart({
                   setMenu(null);
                 }}
               >
-                隐藏
+                {en ? "Hide" : "隐藏"}
               </button>
               <button
                 role="menuitem"
@@ -2081,7 +2107,7 @@ export function KChart({
                   setMenu(null);
                 }}
               >
-                删除 <span className="text-[11px] text-muted">Del</span>
+                {en ? "Delete" : "删除"} <span className="text-[11px] text-muted">Del</span>
               </button>
             </>
           ) : (
@@ -2094,7 +2120,7 @@ export function KChart({
               }}
             >
               <IconAlarm size={16} />
-              在 {fmtValue(menu.price, pricePrecision, false)} 添加警报
+              {en ? `Add alert at ${fmtValue(menu.price, pricePrecision, false)}` : `在 ${fmtValue(menu.price, pricePrecision, false)} 添加警报`}
               <span className="ml-auto pl-3 text-[11px] text-muted">Alt+A</span>
             </button>
           )}

@@ -7,7 +7,7 @@ import { IconExternal } from "./chart-icons";
 import { Drawer, Row, Section, errorText, request, useHelpInfo } from "./Drawer";
 import { AccountBlock } from "./GitHubLogin";
 import { PushSettings } from "./PushSettings";
-import type { ToastOptions } from "./UiProvider";
+import { useLocale, type ToastOptions } from "./UiProvider";
 
 /**
  * 登录 and 通知设置 (design §2.5), the one place for both: the header's 登录 and the account
@@ -22,24 +22,25 @@ export function AccountPanel({
   toast,
 }: {
   autoLogin: boolean;
-  /** Opened by the menu's 在其他设备上登录: the link is made right away */
+  /** Opened by the menu's Sign in on another device: the link is made right away */
   autoDevice: boolean;
   onClose: () => void;
   toast: (message: string, opts?: ToastOptions) => void;
 }) {
+  const en = useLocale() === "en";
   const { info, error, reload } = useHelpInfo();
   // a new bot changes what the channel settings can offer, so they reload
   const [botVersion, setBotVersion] = useState(0);
   const user = info?.github.user ?? null;
-  const title = user ? "通知设置" : "登录";
+  const title = user ? (en ? "Notifications" : "通知设置") : en ? "Sign in" : "登录";
 
   return (
     <Drawer label={title} header={<h2 className="text-sm font-medium">{title}</h2>} onClose={onClose}>
-      {error && <p className="mb-3 text-down">读取失败：{error}</p>}
+      {error && <p className="mb-3 text-down">{en ? `Failed to load: ${error}` : `读取失败：${error}`}</p>}
       {!info ? (
-        <p className="text-muted">读取中…</p>
+        <p className="text-muted">{en ? "Loading..." : "读取中…"}</p>
       ) : !info.github.enabled ? (
-        <p className="leading-relaxed text-muted">这台 hebi8/market 没有开启 GitHub 登录。</p>
+        <p className="leading-relaxed text-muted">{en ? "GitHub sign-in is not enabled on this hebi8/market instance." : "这台 hebi8/market 没有开启 GitHub 登录。"}</p>
       ) : (
         <>
           <AccountBlock
@@ -47,7 +48,11 @@ export function AccountPanel({
             autoLogin={autoLogin}
             reload={reload}
             toast={toast}
-            intro="登录后用你自己的自选、笔记和复盘，并设置你自己的通知：你的警报触发时，推到你绑定的 Telegram、webhook 或开了推送的设备。"
+            intro={
+              en
+                ? "Sign in to use your own watchlist, notes, and weekly review, and configure your own alerts via Telegram, webhook, or web push."
+                : "登录后用你自己的自选、笔记和复盘，并设置你自己的通知：你的警报触发时，推到你绑定的 Telegram、webhook 或开了推送的设备。"
+            }
           />
           {user && info.shared && <OtherDevice autoStart={autoDevice} toast={toast} />}
           {user && <NotifySettings key={`${user.login}:${botVersion}`} toast={toast} />}
@@ -63,16 +68,17 @@ export function AccountPanel({
 }
 
 /**
- * 在其他设备上登录 (§5.8): a one-time link, also as a QR code, that logs another device in as this
+ * Sign in on another device (§5.8): a one-time link, also as a QR code, that logs another device in as this
  * person once they confirm on it. Good for two minutes; the QR is drawn by this server.
  */
 function OtherDevice({ autoStart, toast }: { autoStart: boolean; toast: (message: string, opts?: ToastOptions) => void }) {
+  const en = useLocale() === "en";
   const [link, setLink] = useState<{ url: string; qr: string; expiresAt: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // bumped by every 生成 and 关闭: an answer that comes back to an older number is no longer wanted
+  // bumped by every create and close: an answer that comes back to an older number is no longer wanted
   const run = useRef(0);
 
   useEffect(() => {
@@ -98,7 +104,7 @@ function OtherDevice({ autoStart, toast }: { autoStart: boolean; toast: (message
     }
   }, []);
 
-  /** 关闭: the link must stop working too, not just disappear from here; nothing new is made until it has, or the late DELETE would take the new link with it. */
+  /** Close: the link must stop working too, not just disappear from here; nothing new is made until it has, or the late DELETE would take the new link with it. */
   const close = async () => {
     run.current++;
     setLink(null);
@@ -109,7 +115,7 @@ function OtherDevice({ autoStart, toast }: { autoStart: boolean; toast: (message
     setClosing(false);
   };
 
-  // 在其他设备上登录 in the header's menu: show the code at once instead of another button to press
+  // Sign in on another device in the header's menu: show the code at once instead of another button to press
   const autoStarted = useRef(false);
   useEffect(() => {
     if (!autoStart || autoStarted.current) return;
@@ -121,7 +127,7 @@ function OtherDevice({ autoStart, toast }: { autoStart: boolean; toast: (message
     return (
       <div className="mb-5">
         <button type="button" className="btn btn-secondary" disabled={busy || closing} onClick={() => void create()}>
-          在其他设备上登录
+          {en ? "Sign in on another device" : "在其他设备上登录"}
         </button>
         {error && <p className="mt-1 text-down">{error}</p>}
       </div>
@@ -130,44 +136,58 @@ function OtherDevice({ autoStart, toast }: { autoStart: boolean; toast: (message
   const left = Math.max(0, Math.round((link.expiresAt - now) / 1000));
   return (
     <div className="mb-5 flex flex-col gap-2 rounded border border-line px-3 py-2.5" aria-live="polite">
-      <p className="leading-relaxed">用另一台设备扫这个二维码，或者在那台设备上打开下面的链接，在打开的页面上确认，它就以你的身份登录。</p>
+      <p className="leading-relaxed">
+        {en
+          ? "Scan this QR code or open the link on another device, then confirm on that page to sign in as you."
+          : "用另一台设备扫这个二维码，或者在那台设备上打开下面的链接，在打开的页面上确认，它就以你的身份登录。"}
+      </p>
       {left > 0 ? (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element -- an SVG the server just drew, inlined as a data URL */}
-          <img src={`data:image/svg+xml,${encodeURIComponent(link.qr)}`} alt="登录链接的二维码" width={176} height={176} className="rounded" />
+          <img src={`data:image/svg+xml,${encodeURIComponent(link.qr)}`} alt={en ? "QR code for sign-in link" : "登录链接的二维码"} width={176} height={176} className="rounded" />
           <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded bg-fg/5 px-2 py-1 font-mono text-[11px] select-all" aria-label="登录链接">
+            <code className="min-w-0 flex-1 truncate rounded bg-fg/5 px-2 py-1 font-mono text-[11px] select-all" aria-label={en ? "Sign-in link" : "登录链接"}>
               {link.url}
             </code>
-            <button type="button" className="btn btn-secondary" onClick={() => toast(copyText(link.url) ? "已复制登录链接" : "复制失败，请手动选中链接", { duration: 2500 })}>
-              复制
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() =>
+                toast(copyText(link.url) ? (en ? "Copied sign-in link" : "已复制登录链接") : en ? "Copy failed; select the link manually" : "复制失败，请手动选中链接", {
+                  duration: 2500,
+                })
+              }
+            >
+              {en ? "Copy" : "复制"}
             </button>
           </div>
         </>
       ) : (
-        <p className="text-down">链接已过期</p>
+        <p className="text-down">{en ? "Link expired" : "链接已过期"}</p>
       )}
       {error && <p className="text-down">{error}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void create()}>
-          重新生成
+          {en ? "Regenerate" : "重新生成"}
         </button>
         <button type="button" className="btn" onClick={() => void close()}>
-          关闭
+          {en ? "Close" : "关闭"}
         </button>
       </div>
       <p className="text-[11px] text-muted">
-        只能用一次{left > 0 && ` · 剩余 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}
+        {en ? "Single-use" : "只能用一次"}
+        {left > 0 && ` · ${en ? "Expires in" : "剩余"} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}
       </p>
     </div>
   );
 }
 
 /**
- * 实例的 Telegram bot (§2.5), owner only: paste the token; the server
+ * Instance Telegram bot (§2.5), owner only: paste the token; the server
  * checks it with getMe before writing notify.json and never shows it again, only the bot's name.
  */
 function InstanceBot({ toast, onChange }: { toast: (message: string, opts?: ToastOptions) => void; onChange: () => void }) {
+  const en = useLocale() === "en";
   const [bot, setBot] = useState<BotSummary | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -192,7 +212,7 @@ function InstanceBot({ toast, onChange }: { toast: (message: string, opts?: Toas
       setBot(next);
       setToken("");
       setConfirming(false);
-      toast(next.configured ? `已设置 bot @${next.username}` : "已移除 bot");
+      toast(next.configured ? (en ? `Set bot @${next.username}` : `已设置 bot @${next.username}`) : en ? "Removed bot" : "已移除 bot");
       onChange();
     } catch (err) {
       setError(errorText(err));
@@ -202,16 +222,16 @@ function InstanceBot({ toast, onChange }: { toast: (message: string, opts?: Toas
   };
 
   return (
-    <Section title="实例的 Telegram bot">
-      <Row label="bot">
+    <Section title={en ? "Instance Telegram Bot" : "实例的 Telegram bot"}>
+      <Row label={en ? "Bot" : "bot"}>
         {!bot ? (
-          <span className="text-muted">读取中…</span>
+          <span className="text-muted">{en ? "Loading..." : "读取中…"}</span>
         ) : !bot.configured ? (
-          <span className="text-muted">未配置</span>
+          <span className="text-muted">{en ? "Not configured" : "未配置"}</span>
         ) : bot.username ? (
           <span className="font-mono">@{bot.username}</span>
         ) : (
-          <span className="text-down">已配置，但 getMe 失败：{bot.error}</span>
+          <span className="text-down">{en ? `Configured, but getMe failed: ${bot.error}` : `已配置，但 getMe 失败：${bot.error}`}</span>
         )}
       </Row>
       <form
@@ -225,40 +245,47 @@ function InstanceBot({ toast, onChange }: { toast: (message: string, opts?: Toas
           type="password"
           autoComplete="off"
           className="input min-w-0 flex-1 font-mono"
-          placeholder={bot?.configured ? "粘贴新的 token 替换" : "粘贴 @BotFather 给的 token"}
+          placeholder={bot?.configured ? (en ? "Paste new token to replace" : "粘贴新的 token 替换") : en ? "Paste token from @BotFather" : "粘贴 @BotFather 给的 token"}
           value={token}
           onChange={(e) => setToken(e.target.value)}
-          aria-label="bot token"
+          aria-label={en ? "Bot token" : "bot token"}
         />
         <button type="submit" className="btn btn-secondary" disabled={busy || !token.trim()}>
-          {busy ? "校验中…" : "保存"}
+          {busy ? (en ? "Verifying..." : "校验中…") : en ? "Save" : "保存"}
         </button>
       </form>
       {bot?.configured &&
         (confirming ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-down">移除会删掉 notify.json 的 telegram 段（含主人的 chat），大家的 Telegram 通知都会停。</span>
+            <span className="text-down">
+              {en
+                ? "Removing deletes the telegram section in notify.json (including the owner's chat) and stops Telegram alerts for everyone."
+                : "移除会删掉 notify.json 的 telegram 段（含主人的 chat），大家的 Telegram 通知都会停。"}
+            </span>
             <button type="button" className="btn btn-secondary text-down" disabled={busy} onClick={() => void change("DELETE")}>
-              确认移除
+              {en ? "Confirm remove" : "确认移除"}
             </button>
             <button type="button" className="btn" onClick={() => setConfirming(false)}>
-              取消
+              {en ? "Cancel" : "取消"}
             </button>
           </div>
         ) : (
           <button type="button" className="btn mt-2" onClick={() => setConfirming(true)}>
-            移除
+            {en ? "Remove" : "移除"}
           </button>
         ))}
       {error && <p className="mt-1 text-down">{error}</p>}
       <p className="mt-2 text-[11px] leading-relaxed text-muted">
-        保存前先用 getMe 校验，通过才写进服务器的 notify.json，之后只显示 bot 用户名，不再显示 token。这个 bot 要给 hebi8/market 专用：别的程序也读它的消息时，绑定会抢不到。
+        {en
+          ? "Verified with getMe before saving to notify.json on the server. Only the bot username is shown afterwards, never the token. Dedicate this bot to hebi8/market so other apps do not consume its updates during binding."
+          : "保存前先用 getMe 校验，通过才写进服务器的 notify.json，之后只显示 bot 用户名，不再显示 token。这个 bot 要给 hebi8/market 专用：别的程序也读它的消息时，绑定会抢不到。"}
       </p>
     </Section>
   );
 }
 
 function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOptions) => void }) {
+  const en = useLocale() === "en";
   const [summary, setSummary] = useState<ChannelSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -308,13 +335,13 @@ function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOption
       if (stopped) return;
       if (result.status === "bound") {
         setBinding(null);
-        toast("已绑定 Telegram");
+        toast(en ? "Telegram linked" : "已绑定 Telegram");
         void load();
       } else if (result.status === "expired") {
         setBinding(null);
-        setError("绑定码已过期，请重新点「绑定 Telegram」");
+        setError(en ? 'Link code expired. Click "Link Telegram" again.' : "绑定码已过期，请重新点「绑定 Telegram」");
       } else {
-        setBindStatus(result.error ? `等待中 · ${result.error}` : null);
+        setBindStatus(result.error ? (en ? `Waiting · ${result.error}` : `等待中 · ${result.error}`) : null);
         timer = window.setTimeout(() => void poll(), 3000);
       }
     };
@@ -323,48 +350,63 @@ function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOption
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [binding, load, toast]);
+  }, [binding, load, toast, en]);
 
-  if (!summary) return error ? <p className="text-down">{error}</p> : <p className="text-muted">读取中…</p>;
+  if (!summary) return error ? <p className="text-down">{error}</p> : <p className="text-muted">{en ? "Loading..." : "读取中…"}</p>;
   const { telegram, webhook, push } = summary;
-  const fromFile = <span className="text-muted">（notify.json，在这里设置会替代它）</span>;
+  const fromFile = <span className="text-muted">{en ? " (from notify.json; saving here overrides it)" : "（notify.json，在这里设置会替代它）"}</span>;
 
   return (
     <>
-      <Section title="通道">
+      <Section title={en ? "Channels" : "通道"}>
         <Row label="Telegram">
           {telegram ? (
             <>
-              已绑定 <span className="font-mono">{telegram.chat}</span>
+              {en ? "Linked " : "已绑定 "}
+              <span className="font-mono">{telegram.chat}</span>
               {telegram.fromFile && fromFile}
             </>
           ) : (
-            <span className="text-muted">未绑定</span>
+            <span className="text-muted">{en ? "Not linked" : "未绑定"}</span>
           )}
         </Row>
-        <Row label="webhook">
+        <Row label={en ? "Webhook" : "webhook"}>
           {webhook ? (
             <>
               <span className="font-mono">{webhook.host}</span> · {webhook.format}
               {webhook.fromFile && fromFile}
             </>
           ) : (
-            <span className="text-muted">未设置</span>
+            <span className="text-muted">{en ? "Not set" : "未设置"}</span>
           )}
         </Row>
-        <Row label="推送">{push.devices.length ? `${push.devices.length} 台设备` : <span className="text-muted">未开启</span>}</Row>
+        <Row label={en ? "Push" : "推送"}>
+          {push.devices.length ? (
+            en ? (
+              `${push.devices.length} ${push.devices.length === 1 ? "device" : "devices"}`
+            ) : (
+              `${push.devices.length} 台设备`
+            )
+          ) : (
+            <span className="text-muted">{en ? "Off" : "未开启"}</span>
+          )}
+        </Row>
         {error && <p className="mt-1 text-down">{error}</p>}
       </Section>
 
       <Section title="Telegram">
         {!summary.bot ? (
-          <p className="leading-relaxed text-muted">这台 hebi8/market 还没有设置 Telegram bot，请找部署的人。</p>
+          <p className="leading-relaxed text-muted">
+            {en ? "No Telegram bot is configured on this hebi8/market instance. Contact the instance owner." : "这台 hebi8/market 还没有设置 Telegram bot，请找部署的人。"}
+          </p>
         ) : binding ? (
           <div className="flex flex-col gap-2" aria-live="polite">
-            <p className="leading-relaxed">在 Telegram 里打开 bot，点 Start，这里会自动完成绑定（10 分钟内有效）。</p>
+            <p className="leading-relaxed">
+              {en ? "Open the bot in Telegram and tap Start. Linking completes automatically (valid for 10 minutes)." : "在 Telegram 里打开 bot，点 Start，这里会自动完成绑定（10 分钟内有效）。"}
+            </p>
             <div className="flex flex-wrap items-center gap-2">
               <a href={binding.url} target="_blank" rel="noreferrer" className="btn btn-primary inline-flex items-center gap-1">
-                打开 Telegram 点 Start
+                {en ? "Open Telegram & tap Start" : "打开 Telegram 点 Start"}
                 <IconExternal size={12} />
               </a>
               <button
@@ -376,10 +418,10 @@ function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOption
                   void act(() => request("/api/notify/telegram/cancel", "POST", {}));
                 }}
               >
-                取消
+                {en ? "Cancel" : "取消"}
               </button>
             </div>
-            <p className="text-[11px] text-muted">{bindStatus ?? "等待中…"}</p>
+            <p className="text-[11px] text-muted">{bindStatus ?? (en ? "Waiting..." : "等待中…")}</p>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
@@ -397,18 +439,18 @@ function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOption
                 )
               }
             >
-              {telegram && !telegram.fromFile ? "重新绑定" : "绑定 Telegram"}
+              {telegram && !telegram.fromFile ? (en ? "Relink" : "重新绑定") : en ? "Link Telegram" : "绑定 Telegram"}
             </button>
             {telegram && !telegram.fromFile && (
               <button type="button" className="btn" disabled={busy} onClick={() => void act(() => request<ChannelSummary>("/api/notify/telegram", "DELETE"), setSummary)}>
-                解除绑定
+                {en ? "Unlink" : "解除绑定"}
               </button>
             )}
           </div>
         )}
       </Section>
 
-      <Section title="webhook">
+      <Section title={en ? "Webhook" : "webhook"}>
         <form
           className="flex flex-col gap-2"
           onSubmit={(e) => {
@@ -422,9 +464,15 @@ function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOption
             );
           }}
         >
-          <input className="input w-full font-mono" placeholder="https://ntfy.sh/你的主题" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="webhook 地址" />
+          <input
+            className="input w-full font-mono"
+            placeholder={en ? "https://ntfy.sh/your-topic" : "https://ntfy.sh/你的主题"}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            aria-label={en ? "Webhook URL" : "webhook 地址"}
+          />
           <div className="flex flex-wrap items-center gap-2">
-            <div className="seg" role="group" aria-label="格式">
+            <div className="seg" role="group" aria-label={en ? "Format" : "格式"}>
               {(["text", "json"] as const).map((f) => (
                 <button key={f} type="button" aria-pressed={format === f} onClick={() => setFormat(f)}>
                   {f}
@@ -432,15 +480,19 @@ function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOption
               ))}
             </div>
             <button type="submit" className="btn btn-secondary" disabled={busy || !url.trim()}>
-              保存
+              {en ? "Save" : "保存"}
             </button>
             {webhook && !webhook.fromFile && (
               <button type="button" className="btn" disabled={busy} onClick={() => void act(() => request<ChannelSummary>("/api/notify/webhook", "DELETE"), setSummary)}>
-                删除
+                {en ? "Delete" : "删除"}
               </button>
             )}
           </div>
-          <p className="text-[11px] text-muted">text：摘要作为正文（ntfy 直接能用）；json：{"{ title, text, events }"}</p>
+          <p className="text-[11px] text-muted">
+            {en
+              ? "text: plain summary body (works directly with ntfy); json: { title, text, events }"
+              : "text：摘要作为正文（ntfy 直接能用）；json：{ title, text, events }"}
+          </p>
         </form>
       </Section>
 
@@ -454,13 +506,13 @@ function NotifySettings({ toast }: { toast: (message: string, opts?: ToastOption
           void act(
             () => request<{ sent: string[]; failed: { channel: string; error: string }[] }>("/api/notify/test", "POST", {}),
             ({ sent, failed }) => {
-              if (sent.length) toast(`已发送到 ${sent.join("、")}`);
-              if (failed.length) setError(failed.map((f) => `${f.channel}：${f.error}`).join("；"));
+              if (sent.length) toast(en ? `Sent to ${sent.join(", ")}` : `已发送到 ${sent.join("、")}`);
+              if (failed.length) setError(failed.map((f) => (en ? `${f.channel}: ${f.error}` : `${f.channel}：${f.error}`)).join(en ? "; " : "；"));
             },
           )
         }
       >
-        发测试消息
+        {en ? "Send test message" : "发测试消息"}
       </button>
     </>
   );

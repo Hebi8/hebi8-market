@@ -3,13 +3,13 @@
 import { useMemo, useState, type FocusEvent, type ReactNode } from "react";
 import { deleteAlert, saveAlert } from "@/app/actions";
 import { compileFormula } from "@/indicators/formula-indicators";
-import { ALERT_CHECKS, ALERT_CONDS, WATCHLIST, defaultCheck, describeCondition, parseCondition, type AlertCheck, type AlertCond, type AlertCondition, type AlertTrigger } from "@/lib/alert-conds";
+import { ALERT_CHECKS, ALERT_CONDS, alertCheckLabel, alertCondLabel, alertWatchlistLabel, defaultCheck, describeCondition, parseCondition, type AlertCheck, type AlertCond, type AlertCondition, type AlertTrigger } from "@/lib/alert-conds";
 import type { AlertView } from "@/lib/alert-view";
 import { shortName } from "@/lib/config";
 import type { AlertInput } from "@/lib/ops";
-import { TF_LABELS, TIMEFRAMES, type Timeframe } from "@/lib/symbols";
+import { tfLabel, TIMEFRAMES, type Timeframe } from "@/lib/symbols";
 import { Dialog } from "./Dialog";
-import { LoginButton } from "./UiProvider";
+import { LoginButton, useLocale } from "./UiProvider";
 
 type CondChoice = AlertCond | "formula";
 
@@ -19,10 +19,15 @@ const fixed = (v: number, precision: number) => String(Number(v.toFixed(precisio
 
 /** A visitor sees the entry points; opening one asks them to log in. */
 export function AlertLoginDialog({ onClose }: { onClose: () => void }) {
+  const en = useLocale() === "en";
   return (
-    <Dialog title="新建警报" onClose={onClose} className="max-w-[360px]">
+    <Dialog title={en ? "New alert" : "新建警报"} onClose={onClose} className="max-w-[360px]">
       <div className="flex flex-col items-start gap-3 p-4 text-sm">
-        <p className="text-muted">警报是各人自己的，登录后设置，触发时推到你绑定的 Telegram 或 webhook。</p>
+        <p className="text-muted">
+          {en
+            ? "Alerts belong to your account. Sign in to create alerts and receive notifications via Telegram, Web Push, or webhook."
+            : "警报是各人自己的，登录后设置，触发时推到你绑定的 Telegram 或 webhook。"}
+        </p>
         <LoginButton />
       </div>
     </Dialog>
@@ -30,9 +35,9 @@ export function AlertLoginDialog({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * 新建警报 / 编辑警报, TradingView's dialog: the symbol (or 全部自选), 条件 with the value inputs
- * that condition needs, 判断时机 (盘中价格 | K 线收盘), 触发 (仅一次 | 每根 K 线一次), an optional name
- * whose placeholder is the generated one, and whether it is pushed. The chart and the overview open the same dialog.
+ * Create / edit alert dialog: the symbol (or whole watchlist), condition with its inputs,
+ * check timing (intraday price | bar close), trigger frequency (once | once per bar), optional
+ * label with auto-generated placeholder, and push toggle. Shared by chart and overview pages.
  */
 export function AlertDialog({
   symbolKey,
@@ -60,6 +65,8 @@ export function AlertDialog({
   onDeleted?: () => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+  const en = locale === "en";
   const start = price ?? 0;
   const v = alert?.value;
   const [cond, setCond] = useState<CondChoice>(alert ? (alert.cond ?? "formula") : "crossing");
@@ -89,13 +96,22 @@ export function AlertDialog({
     try {
       return { condition: parseCondition(cond, value) };
     } catch {
-      return { error: shape === "move" ? "百分比要大于 0，K 线数是正整数" : "请输入数字" };
+      return {
+        error:
+          shape === "move"
+            ? en
+              ? "Percentage must be > 0 and bars must be a positive integer"
+              : "百分比要大于 0，K 线数是正整数"
+            : en
+              ? "Enter a valid number"
+              : "请输入数字",
+      };
     }
-  }, [cond, shape, level, low, high, pct, bars]);
+  }, [cond, shape, level, low, high, pct, bars, en]);
   // on the whole watchlist `bench` is each symbol's own
-  const formulaError = cond === "formula" ? compileFormula(when, { aliases, bench: all ? undefined : bench }).error : null;
+  const formulaError = cond === "formula" ? compileFormula(when, { aliases, bench: all ? undefined : bench }, locale).error : null;
   const short = shortName(symbolKey, aliases);
-  const what = parsed && "condition" in parsed ? describeCondition(parsed.condition) : cond === "formula" ? when.trim() : "";
+  const what = parsed && "condition" in parsed ? describeCondition(parsed.condition, locale) : cond === "formula" ? when.trim() : "";
   const autoName = what && !all && cond !== "formula" ? `${short} ${what}` : what;
   /** A price or a channel only means something on one symbol */
   const needsSymbol = (c: CondChoice) => c !== "formula" && ALERT_CONDS[c].value !== "move";
@@ -141,7 +157,7 @@ export function AlertDialog({
   );
 
   return (
-    <Dialog title={alert ? "编辑警报" : "新建警报"} onClose={onClose} className="max-w-[440px]">
+    <Dialog title={alert ? (en ? "Edit alert" : "编辑警报") : en ? "New alert" : "新建警报"} onClose={onClose} className="max-w-[460px]">
       <form
         className="flex flex-col gap-3 p-4 text-xs"
         onSubmit={(e) => {
@@ -149,48 +165,48 @@ export function AlertDialog({
           void submit();
         }}
       >
-        <Field label="商品">
+        <Field label={en ? "Symbol" : "商品"} wide={en}>
           <span className="flex min-w-0 items-center gap-2">
-            <span className="seg shrink-0" role="group" aria-label="商品">
+            <span className="seg shrink-0" role="group" aria-label={en ? "Symbol" : "商品"}>
               <button type="button" aria-pressed={!all} onClick={() => chooseScope(false)} title={symbolName}>
                 {short}
               </button>
-              <button type="button" aria-pressed={all} onClick={() => chooseScope(true)} title="对每个自选标的分别判断">
-                {WATCHLIST}
+              <button type="button" aria-pressed={all} onClick={() => chooseScope(true)} title={en ? "Evaluate on every symbol in your watchlist" : "对每个自选标的分别判断"}>
+                {alertWatchlistLabel(locale)}
               </button>
             </span>
             {!all && symbolName !== short && <span className="truncate text-muted">{symbolName}</span>}
           </span>
         </Field>
-        <Field label="条件">
-          <select className="input w-full" value={cond} onChange={(e) => setCond(e.target.value as CondChoice)} aria-label="条件">
+        <Field label={en ? "Condition" : "条件"} wide={en}>
+          <select className="input w-full" value={cond} onChange={(e) => setCond(e.target.value as CondChoice)} aria-label={en ? "Condition" : "条件"}>
             {(Object.keys(ALERT_CONDS) as AlertCond[]).map((c) => (
               <option key={c} value={c} disabled={all && needsSymbol(c)}>
-                {ALERT_CONDS[c].label}
+                {alertCondLabel(c, locale)}
               </option>
             ))}
-            <option value="formula">自定义公式</option>
+            <option value="formula">{en ? "Custom formula" : "自定义公式"}</option>
           </select>
         </Field>
-        {shape === "price" && <Field label="价格">{numberInput(level, setLevel, "价格", true)}</Field>}
+        {shape === "price" && <Field label={en ? "Price" : "价格"} wide={en}>{numberInput(level, setLevel, en ? "Price" : "价格", true)}</Field>}
         {shape === "channel" && (
           <>
-            <Field label="上沿">{numberInput(high, setHigh, "通道上沿", true)}</Field>
-            <Field label="下沿">{numberInput(low, setLow, "通道下沿")}</Field>
+            <Field label={en ? "Upper" : "上沿"} wide={en}>{numberInput(high, setHigh, en ? "Channel upper bound" : "通道上沿", true)}</Field>
+            <Field label={en ? "Lower" : "下沿"} wide={en}>{numberInput(low, setLow, en ? "Channel lower bound" : "通道下沿")}</Field>
           </>
         )}
         {shape === "move" && (
-          <Field label="幅度">
+          <Field label={en ? "Move" : "幅度"} wide={en}>
             <span className="flex items-center gap-2">
-              {numberInput(pct, setPct, "百分比", true)}
+              {numberInput(pct, setPct, en ? "Percentage" : "百分比", true)}
               <span className="shrink-0 text-muted">% ·</span>
-              {numberInput(bars, setBars, "K 线数")}
-              <span className="shrink-0 text-muted">根日线内</span>
+              {numberInput(bars, setBars, en ? "Bars" : "K 线数")}
+              <span className="shrink-0 text-muted">{en ? "daily bars" : "根日线内"}</span>
             </span>
           </Field>
         )}
         {shape === "formula" && (
-          <Field label="公式">
+          <Field label={en ? "Formula" : "公式"} wide={en}>
             <span className="flex flex-col gap-1">
               <textarea
                 className="input h-16 w-full resize-y py-1.5 font-mono leading-snug"
@@ -203,75 +219,95 @@ export function AlertDialog({
                     void submit();
                   }
                 }}
-                aria-label="公式"
+                aria-label={en ? "Formula" : "公式"}
                 autoFocus
                 spellCheck={false}
               />
-              <span className={formulaError ? "text-down" : "text-muted"}>{formulaError ?? "布尔公式，新成立时触发；明确的上穿写 cross(close, X)"}</span>
+              <span className={formulaError ? "text-down" : "text-muted"}>
+                {formulaError ?? (en ? "Boolean formula; triggers when it turns true. Use cross(close, X) for crossovers" : "布尔公式，新成立时触发；明确的上穿写 cross(close, X)")}
+              </span>
             </span>
           </Field>
         )}
         {shape === "formula" && (
-          <Field label="周期">
-            <div className="seg" role="group" aria-label="公式的周期">
+          <Field label={en ? "Interval" : "周期"} wide={en}>
+            <div className="seg" role="group" aria-label={en ? "Formula interval" : "公式的周期"}>
               {TIMEFRAMES.map((t) => (
                 <button key={t} type="button" aria-pressed={tf === t} onClick={() => setTf(t)}>
-                  {TF_LABELS[t]}线
+                  {en ? tfLabel(t, "en") : `${tfLabel(t, "zh")}线`}
                 </button>
               ))}
             </div>
           </Field>
         )}
-        <Field label="判断时机">
-          <div className="seg" role="group" aria-label="判断时机">
+        <Field label={en ? "Check on" : "判断时机"} wide={en}>
+          <div className="seg" role="group" aria-label={en ? "Check timing" : "判断时机"}>
             {(Object.keys(ALERT_CHECKS) as AlertCheck[]).map((c) => (
               <button key={c} type="button" aria-pressed={check === c} onClick={() => setChosenCheck(c)}>
-                {ALERT_CHECKS[c]}
+                {alertCheckLabel(c, locale)}
               </button>
             ))}
           </div>
         </Field>
-        <Field label="触发">
+        <Field label={en ? "Trigger" : "触发"} wide={en}>
           {all ? (
-            <span className="text-muted">每个标的每根 K 线最多一次</span>
+            <span className="text-muted">{en ? "At most once per bar per symbol" : "每个标的每根 K 线最多一次"}</span>
           ) : (
-            <div className="seg" role="group" aria-label="触发">
+            <div className="seg" role="group" aria-label={en ? "Trigger" : "触发"}>
               <button type="button" aria-pressed={trigger === "once"} onClick={() => setTrigger("once")}>
-                仅一次
+                {en ? "Once" : "仅一次"}
               </button>
               <button type="button" aria-pressed={trigger === "bar"} onClick={() => setTrigger("bar")}>
-                每根 K 线一次
+                {en ? "Once per bar" : "每根 K 线一次"}
               </button>
             </div>
           )}
         </Field>
-        <Field label="名称">
-          <input className="input w-full" value={label} placeholder={autoName} onChange={(e) => setLabel(e.target.value)} onFocus={selectAll} aria-label="名称" maxLength={80} />
+        <Field label={en ? "Name" : "名称"} wide={en}>
+          <input className="input w-full" value={label} placeholder={autoName} onChange={(e) => setLabel(e.target.value)} onFocus={selectAll} aria-label={en ? "Name" : "名称"} maxLength={80} />
         </Field>
-        <Field label="通知">
+        <Field label={en ? "Notify" : "通知"} wide={en}>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-            推到我的通知通道
-            {!notify && <span className="text-muted">（只在总览显示）</span>}
+            {en ? "Send push notification" : "推到我的通知通道"}
+            {!notify && <span className="text-muted">{en ? "(overview only)" : "（只在总览显示）"}</span>}
           </label>
         </Field>
         <p className="text-[11px] text-muted">
-          {check === "price" ? "每 5 分钟取一次最新价判断（休市时每小时），今天还没收完的 K 线也算。" : "每次日线同步后判断，只看已经收盘的 K 线（未走完的当期不算）。"}
-          {all ? "对每个自选标的分别判断，总览上在成立的标的旁显示这个名字。" : "总览上这个标的旁显示这个名字。"}
+          {check === "price"
+            ? en
+              ? "Checked every 5 minutes using live prices (hourly when closed), including today's unfinished bar. "
+              : "每 5 分钟取一次最新价判断（休市时每小时），今天还没收完的 K 线也算。"
+            : en
+              ? "Checked after each daily sync on closed bars only (unfinished current bar excluded). "
+              : "每次日线同步后判断，只看已经收盘的 K 线（未走完的当期不算）。"}
+          {all
+            ? en
+              ? "Evaluated on every watched symbol; shown beside matching rows on the overview."
+              : "对每个自选标的分别判断，总览上在成立的标的旁显示这个名字。"
+            : en
+              ? "Shown beside this symbol on the overview."
+              : "总览上这个标的旁显示这个名字。"}
         </p>
-        {alert?.draft && <p className="text-[11px] text-muted">这条警报还在等确认：保存后仍是草稿，在警报面板或总览顶部点「确认」才开始判断。</p>}
+        {alert?.draft && (
+          <p className="text-[11px] text-muted">
+            {en
+              ? 'This alert is still a draft: saving keeps it pending until you click "Confirm" in the Alerts panel or overview banner.'
+              : "这条警报还在等确认：保存后仍是草稿，在警报面板或总览顶部点「确认」才开始判断。"}
+          </p>
+        )}
         {error && <p className="text-down">{error}</p>}
         <div className="-mx-4 -mb-4 flex justify-end gap-2 border-t border-line px-4 py-3">
           {alert && onDeleted && (
             <button type="button" className="btn mr-auto text-down" onClick={() => void remove()} disabled={busy}>
-              删除
+              {en ? "Delete" : "删除"}
             </button>
           )}
           <button type="button" className="btn" onClick={onClose}>
-            取消
+            {en ? "Cancel" : "取消"}
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "保存中…" : alert ? "保存" : "创建"}
+            {busy ? (en ? "Saving…" : "保存中…") : alert ? (en ? "Save" : "保存") : en ? "Create" : "创建"}
           </button>
         </div>
       </form>
@@ -280,9 +316,9 @@ export function AlertDialog({
 }
 
 /** A row of the form; the inputs carry their own aria-label (a <label> would forward clicks to the first button). */
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[3.5rem_1fr] items-center gap-3">
+    <div className={`grid items-center gap-3 ${wide ? "grid-cols-[4.75rem_1fr]" : "grid-cols-[3.5rem_1fr]"}`}>
       <span className="text-muted">{label}</span>
       {children}
     </div>

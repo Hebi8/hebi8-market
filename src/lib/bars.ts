@@ -2,6 +2,7 @@
 import type { RefSeries } from "@/indicators/formula";
 import type { BarsTail, ChartBar } from "./api-types";
 import { findItem, type Config } from "./config";
+import type { Locale } from "./i18n";
 import { aggregate, align, applyPrices, bucketStart, hasWeekendBars, nextBucketStart, yearOpens as computeYearOpens, type Bar, type Prices } from "./series";
 import { dayCloseAt, latestCloseInRange, periodClose, weekendTrading } from "./session";
 import { calendarOfRow, getSymbol, readDaily } from "./store";
@@ -223,9 +224,9 @@ export function closedSeries(
   return trimClosed(key, loadSeries(key, tf, prices, cfg, read, weekends), tf, cfg, read, weekends, now);
 }
 
-export function loadDaily(key: string, prices: Prices, cfg: Config, read: DailyReader = readDaily): Bar[] {
+export function loadDaily(key: string, prices: Prices, cfg: Config, read: DailyReader = readDaily, locale: Locale = "zh"): Bar[] {
   if (!isSynthetic(key)) return applyPrices(read(key), prices);
-  const synth = parseSynth(key.slice(1), cfg.aliases);
+  const synth = parseSynth(key.slice(1), cfg.aliases, locale);
   const series = Object.fromEntries(synth.keys.map((k) => [k, applyPrices(read(k), prices)]));
   return evalSynth(synth, series);
 }
@@ -246,10 +247,13 @@ export function lastInputs(key: string, bars: Bar[], aliases: Record<string, str
 }
 
 /** Why a synthetic key has no bars: each operand without any, with its sync error. */
-export function synthNoData(key: string, cfg: Config, syncError: (key: string) => string | null, read: DailyReader = readDaily): string {
-  const missing = parseSynth(key.slice(1), cfg.aliases).keys.filter((k) => read(k).length === 0);
-  if (missing.length === 0) return "各操作数的日期没有重叠";
-  return missing.map((k) => `${k}：${syncError(k) ?? "暂无数据，等待同步"}`).join("；");
+export function synthNoData(key: string, cfg: Config, syncError: (key: string) => string | null, read: DailyReader = readDaily, locale: Locale = "zh"): string {
+  const en = locale === "en";
+  const missing = parseSynth(key.slice(1), cfg.aliases, locale).keys.filter((k) => read(k).length === 0);
+  if (missing.length === 0) return en ? "Operands have no overlapping dates" : "各操作数的日期没有重叠";
+  return missing
+    .map((k) => (en ? `${k}: ${syncError(k) ?? "No data yet, waiting for sync"}` : `${k}：${syncError(k) ?? "暂无数据，等待同步"}`))
+    .join(en ? "; " : "；");
 }
 
 /**
@@ -258,8 +262,8 @@ export function synthNoData(key: string, cfg: Config, syncError: (key: string) =
  * dataset, a symbol not synced yet), a series with any weekend bar does. A synthetic key counts the
  * way its first operand does, whose days it has.
  */
-export function tradesWeekends(key: string, cfg: Config, read: DailyReader = readDaily): boolean {
-  if (isSynthetic(key)) return tradesWeekends(parseSynth(key.slice(1), cfg.aliases).keys[0], cfg, read);
+export function tradesWeekends(key: string, cfg: Config, read: DailyReader = readDaily, locale: Locale = "zh"): boolean {
+  if (isSynthetic(key)) return tradesWeekends(parseSynth(key.slice(1), cfg.aliases, locale).keys[0], cfg, read, locale);
   const row = getSymbol(key);
   if (row?.kind === "crypto" || row?.kind === "cryptocurrency") return true;
   return weekendTrading(calendarOfRow(row)) ?? hasWeekendBars(read(key));
@@ -306,10 +310,10 @@ export interface ChartData {
 }
 
 /** What the chart draws for a key: its bars on a timeframe with the benchmark's close, and the other symbols aligned to them. */
-export function loadChart(key: string, tf: Timeframe, prices: Prices, withKeys: string[], cfg: Config, read: DailyReader = readDaily): ChartData {
-  const daily = loadDaily(key, prices, cfg, read);
+export function loadChart(key: string, tf: Timeframe, prices: Prices, withKeys: string[], cfg: Config, read: DailyReader = readDaily, locale: Locale = "zh"): ChartData {
+  const daily = loadDaily(key, prices, cfg, read, locale);
   const bench = findItem(cfg, key)?.bench ?? null;
-  const weekends = tradesWeekends(key, cfg, read);
+  const weekends = tradesWeekends(key, cfg, read, locale);
   const series = aggregate(daily, tf, weekends);
   const refs = loadRefs(series, weekends, [...withKeys, ...(bench && bench !== key ? [bench] : [])], tf, prices, cfg, read);
   const benchCloses = bench ? refs[bench]?.c : undefined;

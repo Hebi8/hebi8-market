@@ -6,17 +6,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { addSymbol, deleteFibTemplate, deleteIndicator, editChartState, editWatchlist, loadSymbol, saveFibTemplate, saveIndicator, setChartPrefs, type ChartChange } from "@/app/actions";
 import type { AlertView } from "@/lib/alert-view";
-import { INDICATORS } from "@/indicators/catalog";
+import { INDICATORS, indicatorLabel } from "@/indicators/catalog";
 import { compileFormula, formulaIndicatorName, formulaTemplate, isFormulaIndicator } from "@/indicators/formula-indicators";
 import type { BarsResponse, BarsSymbol, StatusResponse, SymbolStatus } from "@/lib/api-types";
 import { BRAND } from "@/lib/brand";
-import { CHART_STYLES, parseLineStyles, type ChartPrefs, type ChartStyle, type FormulaDef, type LineOverride, type ParamOverrides } from "@/lib/config";
+import { CHART_STYLES, chartStyleLabel, parseLineStyles, type ChartPrefs, type ChartStyle, type FormulaDef, type LineOverride, type ParamOverrides } from "@/lib/config";
 import { copyText } from "@/lib/copy-text";
-import { SESSION_LABELS, fmtAgo } from "@/lib/format";
+import { fmtAgo, sessionLabel } from "@/lib/format";
+import { displayGroupName, groupChoiceLabel, type Locale } from "@/lib/i18n";
 import { setChartContext } from "@/lib/page-context";
 import type { Prices } from "@/lib/series";
 import { QUOTE_ROUND_MS } from "@/lib/session";
-import { SOURCE_LABELS, TF_LABELS, TIMEFRAMES, chartTitle, isSynthetic, tickerOf, type Timeframe } from "@/lib/symbols";
+import { TIMEFRAMES, chartTitle, isSynthetic, sourceLabel as labelForSource, tfLabel, tfName, tickerOf, type Timeframe } from "@/lib/symbols";
 import type { ProfileView } from "@/lib/profile";
 import { synthName } from "@/lib/synth";
 import { useLocalStorage } from "@/lib/use-local-storage";
@@ -48,7 +49,7 @@ import {
   IconWatchlist,
 } from "./chart-icons";
 import { renderSnapshot, snapshotFileName } from "./chart-snapshot";
-import { COMPARE_COLORS, DRAW_GROUPS, DRAW_TOOLS, MEASURE_TOOL, OPEN_DRAWINGS, RANGES, SUBPANE_DRAWINGS, type ChartControl, type IndicatorSpec } from "./chart-types";
+import { COMPARE_COLORS, DRAW_GROUPS, DRAW_TOOLS, MEASURE_TOOL, OPEN_DRAWINGS, RANGES, SUBPANE_DRAWINGS, drawGroups, drawToolLabel, rangeLabel, type ChartControl, type IndicatorSpec } from "./chart-types";
 import { countParkedOverlays } from "./drawing-spec";
 import type { FibTemplate } from "./fib";
 import { DrawToolGroups, GroupMenuItems } from "./DrawToolGroups";
@@ -87,16 +88,25 @@ type DialogState =
   | null;
 
 
-/** The status strip's line: the exchange (or 按需合成), the quote's session, the last day, how fresh. */
-function statusLine(meta: BarsSymbol): string {
+/** The status strip's line: the exchange (or Synthetic), the quote's session, the last day, how fresh. */
+function statusLine(meta: BarsSymbol, locale: Locale): string {
+  const en = locale === "en";
   const synth = meta.source === "expr";
   const day = new Date(meta.lastDay);
   return [
-    synth ? "按需合成" : meta.exchange,
-    meta.session && SESSION_LABELS[meta.session],
-    `最新 ${day.getUTCMonth() + 1}/${day.getUTCDate()}`,
+    synth ? (en ? "Synthetic" : "按需合成") : meta.exchange,
+    meta.session && sessionLabel(meta.session, locale),
+    en ? `Last ${day.getUTCMonth() + 1}/${day.getUTCDate()}` : `最新 ${day.getUTCMonth() + 1}/${day.getUTCDate()}`,
     // a synthetic symbol is as fresh as the oldest quote behind it, and has no sync of its own
-    meta.syncError ? "同步失败" : (meta.quotedAt ?? 0) > (meta.syncedAt ?? 0) ? fmtAgo(meta.quotedAt, "报价") : synth ? null : fmtAgo(meta.syncedAt),
+    meta.syncError
+      ? en
+        ? "Sync failed"
+        : "同步失败"
+      : (meta.quotedAt ?? 0) > (meta.syncedAt ?? 0)
+        ? fmtAgo(meta.quotedAt, en ? "Quoted" : "报价", locale)
+        : synth
+          ? null
+          : fmtAgo(meta.syncedAt, undefined, locale),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -160,7 +170,8 @@ export function ChartView({
   shareUrl,
 }: ChartViewProps) {
   const router = useRouter();
-  const { openSearch, openHelp, searchCtx, toast } = useUi();
+  const { locale, openSearch, openHelp, searchCtx, toast } = useUi();
+  const en = locale === "en";
   const [tf, setTf] = useState(prefs.tf);
   const [log, setLog] = useState(prefs.log);
   const [chartStyle, setChartStyle] = useState(prefs.style);
@@ -274,7 +285,7 @@ export function ChartView({
   const pendingStyles = useRef<Record<string, LineOverride[] | null>>({});
 
   const scope = useMemo(() => ({ aliases, bench }), [aliases, bench]);
-  const compiled = useMemo(() => formulas.map((def) => ({ def, ...compileFormula(def.formula, scope) })), [formulas, scope]);
+  const compiled = useMemo(() => formulas.map((def) => ({ def, ...compileFormula(def.formula, scope, locale) })), [formulas, scope, locale]);
 
   const compare = chartState.compare;
   const withParam = useMemo(() => {
@@ -363,7 +374,7 @@ export function ChartView({
 
   /** TradingView: a new alert starts at the latest price unless it came from a price on the chart */
   const openAlert = (price?: number) => setDialog({ kind: "alert", alert: null, price: price ?? livePrice ?? data?.bars.at(-1)?.close ?? null });
-  const report = (result: { ok: boolean; error?: string }) => setMessage(result.ok ? null : (result.error ?? "操作失败"));
+  const report = (result: { ok: boolean; error?: string }) => setMessage(result.ok ? null : (result.error ?? (en ? "Action failed" : "操作失败")));
   const persist = (partial: Parameters<typeof setChartPrefs>[0]) => {
     if (!readOnly) void setChartPrefs(partial).then(report);
   };
@@ -402,8 +413,8 @@ export function ChartView({
     ];
   }, [enabled, hasBench, params, compiled, hiddenIndicators, panes, styles, preview]);
   const labels = useMemo(
-    () => Object.fromEntries([...INDICATORS.map((d) => [d.name, d.label]), ...formulas.map((f) => [formulaIndicatorName(f.id), f.label])]),
-    [formulas],
+    () => Object.fromEntries([...INDICATORS.map((d) => [d.name, indicatorLabel(d.name, locale)]), ...formulas.map((f) => [formulaIndicatorName(f.id), f.label])]),
+    [formulas, locale],
   );
 
   const changeTf = (next: Timeframe) => {
@@ -451,7 +462,7 @@ export function ChartView({
     return result.ok ? null : result.error;
   };
   const onSaveFibTemplate = async (tpl: FibTemplate): Promise<string | null> => {
-    if (readOnly) return "登录后才能保存模板";
+    if (readOnly) return en ? "Sign in to save templates" : "登录后才能保存模板";
     const result = await saveFibTemplate(tpl);
     if (!result.ok) return result.error;
     setFibTemplates((cur) => {
@@ -461,7 +472,7 @@ export function ChartView({
     return null;
   };
   const onDeleteFibTemplate = async (tplName: string): Promise<string | null> => {
-    if (readOnly) return "登录后才能删除模板";
+    if (readOnly) return en ? "Sign in to delete templates" : "登录后才能删除模板";
     const result = await deleteFibTemplate(tplName);
     if (!result.ok) return result.error;
     setFibTemplates((cur) => cur.filter((t) => t.name !== tplName));
@@ -478,7 +489,7 @@ export function ChartView({
   const failed = useRef(false);
   const sendChange = async (change: ChartChange, local: ChartEdit = (state) => state, saved: (result: ChartResult) => ChartEdit = () => local) => {
     if (readOnly) {
-      setMessage("登录后才能保存画线和比较商品");
+      setMessage(en ? "Sign in to save drawings and comparisons" : "登录后才能保存画线和比较商品");
       return null;
     }
     pending.current = [...pending.current, local];
@@ -568,7 +579,7 @@ export function ChartView({
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen().catch(() => setMessage("浏览器不允许全屏"));
+    else void document.documentElement.requestFullscreen().catch(() => setMessage(en ? "Browser blocked fullscreen" : "浏览器不允许全屏"));
   };
 
   // what in-app feedback attaches about this chart
@@ -593,8 +604,8 @@ export function ChartView({
   const forcedPercent = compare.some((c) => c.mode === "percent" && !hiddenCompares.includes(c.key));
   const percentOn = forcedPercent || pctAxis;
   const compareWithHidden = useMemo(() => compare.map((c) => ({ ...c, hidden: hiddenCompares.includes(c.key) })), [compare, hiddenCompares]);
-  const drawLabel = drawTool === MEASURE_TOOL ? "测量" : DRAW_TOOLS.find((t) => t.name === drawTool)?.label;
-  // TradingView's 测量 is not a drawing: starting it leaves hidden drawings hidden and no group remembers it
+  const drawLabel = drawTool === MEASURE_TOOL ? (en ? "Measure" : "测量") : drawTool ? drawToolLabel(drawTool, locale) : undefined;
+  // TradingView's Measure is not a drawing: starting it leaves hidden drawings hidden and no group remembers it
   const toggleMeasure = () => setDrawTool((cur) => (cur === MEASURE_TOOL ? null : MEASURE_TOOL));
   // drawings hidden one by one (the floating toolbar's eye) are shown again by the same button as "hide all"
   const someHidden = drawing.hidden || chartState.overlays.some((o) => o.hidden);
@@ -605,31 +616,31 @@ export function ChartView({
   };
   const name = names[symbolKey] ?? meta?.name ?? symbolKey;
   const ticker = meta?.ticker ?? (isSynthetic(symbolKey) ? synthName(symbolKey) : tickerOf(symbolKey));
-  const sourceLabel = meta ? (meta.source === "expr" ? "合成" : SOURCE_LABELS[meta.source]) : null;
-  const syncText = meta ? (meta.source === "expr" ? "按需合成" : fmtAgo(meta.syncedAt)) : "";
+  const sourceLabel = meta ? (meta.source === "expr" ? (en ? "Spread" : "合成") : labelForSource(meta.source, locale)) : null;
+  const syncText = meta ? (meta.source === "expr" ? (en ? "Synthetic" : "按需合成") : fmtAgo(meta.syncedAt, undefined, locale)) : "";
   const { tail = null, ...liveStatus } = live ?? {};
   const shown = meta && { ...meta, ...liveStatus, lastDay: tail?.lastDay ?? meta.lastDay };
-  const status = shown ? statusLine(shown) : "";
+  const status = shown ? statusLine(shown, locale) : "";
   const [session, quotedAt, calendar] = [shown?.session ?? null, shown?.quotedAt ?? null, meta?.calendar];
   const clock = useMemo(() => ({ hours: null, timezone: null, holidays: null, corrections: null, ...calendar, session, quotedAt }), [session, quotedAt, calendar]);
   const subtitle = [
-    TF_LABELS[dataTf],
+    tfLabel(dataTf, locale),
     ...(sourceLabel ? [sourceLabel] : []),
     ...(meta?.currency ? [meta.currency] : []),
-    ...(meta?.bench ? [`基准 ${benchLabel ?? names[meta.bench] ?? meta.bench}`] : []),
+    ...(meta?.bench ? [`${en ? "Bench" : "基准"} ${benchLabel ?? names[meta.bench] ?? meta.bench}`] : []),
   ];
   const StyleIcon = STYLE_ICONS[chartStyle];
-  const title = chartTitle(name, ticker, dataTf);
+  const title = chartTitle(name, ticker, dataTf, locale);
 
   // TradingView updates the tab title as the chart changes; the server only knows the saved timeframe
   useEffect(() => {
     document.title = `${title} · ${BRAND}`;
   }, [title]);
 
-  // 拍快照, after TradingView's camera menu
+  // Snapshot, after TradingView's camera menu
   const snapshot = () => {
     const capture = control.current?.capture();
-    if (!capture || !bars?.length) return Promise.reject(new Error("图表还没加载好"));
+    if (!capture || !bars?.length) return Promise.reject(new Error(en ? "Chart not ready yet" : "图表还没加载好"));
     return renderSnapshot(capture, {
       title: name,
       ticker,
@@ -643,9 +654,10 @@ export function ChartView({
       names,
       labels,
       hiddenIndicators,
+      locale,
     });
   };
-  const snapshotFailed = (err: Error) => toast(err.message || "生成图片失败", { kind: "error" });
+  const snapshotFailed = (err: Error) => toast(err.message || (en ? "Failed to generate image" : "生成图片失败"), { kind: "error" });
   const downloadImage = () =>
     void snapshot().then((blob) => {
       const a = document.createElement("a");
@@ -657,8 +669,8 @@ export function ChartView({
   // the async clipboard (and with it any image copy) exists only on https or localhost, not on the tailnet's http
   const canCopyImage = () => window.isSecureContext && typeof ClipboardItem !== "undefined" && Boolean(navigator.clipboard?.write);
   // the pending picture goes into the clipboard item at once: Safari only allows the write during the click
-  const copyImage = () => void navigator.clipboard.write([new ClipboardItem({ "image/png": snapshot() })]).then(() => toast("已复制图片"), snapshotFailed);
-  const copyLink = () => (copyText(shareUrl) ? toast("已复制图表链接") : toast("复制失败", { kind: "error" }));
+  const copyImage = () => void navigator.clipboard.write([new ClipboardItem({ "image/png": snapshot() })]).then(() => toast(en ? "Image copied" : "已复制图片"), snapshotFailed);
+  const copyLink = () => (copyText(shareUrl) ? toast(en ? "Chart link copied" : "已复制图表链接") : toast(en ? "Copy failed" : "复制失败", { kind: "error" }));
   // like TradingView, X gets the link and a line of text: an intent cannot carry a picture
   const postToX = () => window.open(`https://x.com/intent/post?${new URLSearchParams({ text: `${title} · ${BRAND}`, url: shareUrl })}`, "_blank", "noopener");
   const canShareImage = () => typeof navigator.canShare === "function" && navigator.canShare({ files: [new File([], "chart.png", { type: "image/png" })] });
@@ -676,7 +688,7 @@ export function ChartView({
           return share(file).catch((err: Error) => {
             if (err.name !== "NotAllowedError") throw err;
             pendingShare.current = file;
-            toast("图片已生成，再点一次分享");
+            toast(en ? "Image ready — tap Share again" : "图片已生成，再点一次分享");
           });
         });
     void shared.catch((err: Error) => err.name !== "AbortError" && snapshotFailed(err));
@@ -763,9 +775,14 @@ export function ChartView({
     const result = await addSymbol({ key: symbolKey, group });
     if (!result.ok) return setMessage(result.error);
     setMessage(null);
-    toast(`已把 ${name} 加入「${group}」`, { action: { label: "撤销", onClick: () => void editWatchlist({ type: "removeSymbol", key: symbolKey }).then(report) } });
+    const groupShown = displayGroupName(group, locale);
+    toast(en ? `Added ${name} to "${groupShown}"` : `已把 ${name} 加入「${group}」`, {
+      action: { label: en ? "Undo" : "撤销", onClick: () => void editWatchlist({ type: "removeSymbol", key: symbolKey }).then(report) },
+    });
   };
   const paramDef = dialog?.kind === "params" ? INDICATORS.find((d) => d.name === dialog.name) : undefined;
+  const localizedGroups = useMemo(() => drawGroups(locale), [locale]);
+  const watchlistGroupNames = useMemo(() => watchlist.map((g) => g.name), [watchlist]);
 
   const clearDrawings = () => {
     if (chartState.overlays.length === 0) return;
@@ -783,15 +800,15 @@ export function ChartView({
           chooseTool(null);
           close();
         }}>
-        <IconCursor /> 十字光标
+        <IconCursor /> {en ? "Crosshair" : "十字光标"}
       </button>
       <button role="menuitem" className="menu-item flex items-center gap-2" onClick={() => {
           toggleMeasure();
           close();
         }}>
-        <IconRuler /> 测量{drawTool === MEASURE_TOOL && " ✓"}
+        <IconRuler /> {en ? "Measure" : "测量"}{drawTool === MEASURE_TOOL && " ✓"}
       </button>
-      {DRAW_GROUPS.map((g) => (
+      {localizedGroups.map((g) => (
         <GroupMenuItems
           key={g.id}
           group={g}
@@ -805,19 +822,19 @@ export function ChartView({
       ))}
       <div className="my-1 h-px bg-line" />
       <button role="menuitem" className="menu-item flex items-center gap-2" onClick={() => setDrawing({ ...drawing, magnet: !drawing.magnet })}>
-        <IconMagnet /> 磁铁模式{drawing.magnet && " ✓"}
+        <IconMagnet /> {en ? "Magnet mode" : "磁铁模式"}{drawing.magnet && " ✓"}
       </button>
       <button role="menuitem" className="menu-item flex items-center gap-2" onClick={() => setDrawing({ ...drawing, locked: !drawing.locked })}>
-        <IconLock open={!drawing.locked} /> 锁定所有绘图{drawing.locked && " ✓"}
+        <IconLock open={!drawing.locked} /> {en ? "Lock all drawings" : "锁定所有绘图"}{drawing.locked && " ✓"}
       </button>
       <button role="menuitem" className="menu-item flex items-center gap-2" onClick={toggleHidden}>
-        <IconEye off={someHidden} /> {someHidden ? "显示所有绘图" : "隐藏所有绘图"}
+        <IconEye off={someHidden} /> {someHidden ? (en ? "Show all drawings" : "显示所有绘图") : en ? "Hide all drawings" : "隐藏所有绘图"}
       </button>
       <button role="menuitem" className="menu-item flex items-center gap-2 text-down" onClick={() => {
           close();
           clearDrawings();
         }}>
-        <IconTrash /> 删除所有绘图
+        <IconTrash /> {en ? "Remove all drawings" : "删除所有绘图"}
       </button>
     </>
   );
@@ -860,7 +877,7 @@ export function ChartView({
       />
     ) : panel === "notes" ? (
       readOnly ? (
-        <LoginPrompt text="登录后看自己的笔记" onClose={() => togglePanel("notes")} className="h-full" />
+        <LoginPrompt text={en ? "Sign in to view your notes" : "登录后看自己的笔记"} onClose={() => togglePanel("notes")} className="h-full" />
       ) : (
         <NotesPanel key={vault} vault={vault} symbolKey={symbolKey} note={note} html={noteHtml} savedAt={noteSavedAt} onClose={() => togglePanel("notes")} className="h-full" />
       )
@@ -872,13 +889,13 @@ export function ChartView({
       style={{ height: "calc(100dvh - var(--site-header-h))" }}
     >
       {/* top toolbar: one row, scrolls sideways on narrow screens */}
-      <div className="scroll-row flex h-[38px] shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5" role="toolbar" aria-label="图表工具栏">
-        <Link href="/" className="tb-btn" title="返回总览">
+      <div className="scroll-row flex h-[38px] shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5" role="toolbar" aria-label={en ? "Chart toolbar" : "图表工具栏"}>
+        <Link href="/" className="tb-btn" title={en ? "Back to overview" : "返回总览"}>
           <IconBack />
-          <span className="hidden text-xs text-muted lg:inline">总览</span>
+          <span className="hidden text-xs text-muted lg:inline">{en ? "Overview" : "总览"}</span>
         </Link>
         <span className="tb-sep" />
-        <button type="button" onClick={() => openSearch()} className="tb-btn max-w-[16rem] px-2" title={`${name} · 商品代码搜索（直接敲字母，或 /）`}>
+        <button type="button" onClick={() => openSearch()} className="tb-btn max-w-[16rem] px-2" title={en ? `${name} · Symbol search (type letters or /)` : `${name} · 商品代码搜索（直接敲字母，或 /）`}>
           <IconSearch size={16} />
           <span className="font-semibold">{ticker}</span>
           {name !== ticker && <span className="hidden truncate text-xs text-muted sm:inline">{name}</span>}
@@ -888,16 +905,16 @@ export function ChartView({
             label={
               <>
                 <IconWatchlist />
-                <span className="text-xs">加入自选</span>
+                <span className="text-xs">{en ? "Watch" : "加入自选"}</span>
               </>
             }
-            title="加入自选列表"
+            title={en ? "Add to watchlist" : "加入自选列表"}
             className="tb-btn px-1.5"
             menuClassName="min-w-[10rem]"
           >
             {(close) => (
               <>
-                <div className="px-2 pt-1.5 pb-1 text-[11px] text-muted">加入分组</div>
+                <div className="px-2 pt-1.5 pb-1 text-[11px] text-muted">{en ? "Add to group" : "加入分组"}</div>
                 {watchlist.map((g) => (
                   <button
                     key={g.name}
@@ -908,7 +925,7 @@ export function ChartView({
                       void addToList(g.name);
                     }}
                   >
-                    {g.name}
+                    {groupChoiceLabel(g.name, watchlistGroupNames, locale)}
                   </button>
                 ))}
                 <form
@@ -921,24 +938,24 @@ export function ChartView({
                     void addToList(group);
                   }}
                 >
-                  <input name="group" placeholder="新分组名 · Enter" aria-label="新分组名" className="input h-7 w-full text-xs" />
+                  <input name="group" placeholder={en ? "New group · Enter" : "新分组名 · Enter"} aria-label={en ? "New group name" : "新分组名"} className="input h-7 w-full text-xs" />
                 </form>
               </>
             )}
           </Dropdown>
         )}
-        <button type="button" onClick={() => setDialog({ kind: "compare" })} className="tb-btn" title="比较商品" aria-label="比较商品">
+        <button type="button" onClick={() => setDialog({ kind: "compare" })} className="tb-btn" title={en ? "Compare symbol" : "比较商品"} aria-label={en ? "Compare symbol" : "比较商品"}>
           <IconPlus />
           {compare.length > 0 && <span className="text-[11px] text-muted">{compare.length}</span>}
         </button>
         <span className="tb-sep" />
         {TIMEFRAMES.map((t) => (
-          <button key={t} type="button" onClick={() => changeTf(t)} aria-pressed={t === tf} className="tb-btn min-w-[30px] px-1.5" title={`${TF_LABELS[t]}线`}>
-            {TF_LABELS[t]}
+          <button key={t} type="button" onClick={() => changeTf(t)} aria-pressed={t === tf} className="tb-btn min-w-[30px] px-1.5" title={tfName(t, locale)}>
+            {tfLabel(t, locale)}
           </button>
         ))}
         <span className="tb-sep" />
-        <Dropdown label={<><StyleIcon /><IconCaret className="text-muted" /></>} title={`图表类型：${CHART_STYLES[chartStyle]}`} menuClassName="min-w-[9rem]">
+        <Dropdown label={<><StyleIcon /><IconCaret className="text-muted" /></>} title={`${en ? "Chart style: " : "图表类型："}${chartStyleLabel(chartStyle, locale)}`} menuClassName="min-w-[10rem]">
           {(close) =>
             (Object.keys(CHART_STYLES) as ChartStyle[]).map((s) => {
               const Icon = STYLE_ICONS[s];
@@ -954,45 +971,52 @@ export function ChartView({
                   }}
                   className={`menu-item flex items-center gap-2 ${s === chartStyle ? "font-medium" : ""}`}
                 >
-                  <Icon /> {CHART_STYLES[s]}
+                  <Icon /> {chartStyleLabel(s, locale)}
                 </button>
               );
             })
           }
         </Dropdown>
         <span className="tb-sep" />
-        <button type="button" onClick={() => openIndicators()} className="tb-btn px-2" title="指标">
+        <button type="button" onClick={() => openIndicators()} className="tb-btn px-2" title={en ? "Indicators" : "指标"}>
           <span className="font-serif text-[15px] italic">fx</span>
-          <span>指标</span>
+          <span>{en ? "Indicators" : "指标"}</span>
         </button>
-        <button type="button" onClick={() => openAlert()} className="tb-btn px-2" title="创建警报 · Alt+A">
+        <button type="button" onClick={() => openAlert()} className="tb-btn px-2" title={en ? "Create alert · Alt+A" : "创建警报 · Alt+A"}>
           <IconAlarm />
-          <span className="hidden sm:inline">警报</span>
+          <span className="hidden sm:inline">{en ? "Alert" : "警报"}</span>
         </button>
         {/* narrow screens: drawing tools and the side panels live in the top bar */}
         <span className="tb-sep min-[769px]:hidden" />
         <span className="flex min-[769px]:hidden">
-          <Dropdown label={<><IconPencil /><span className="text-xs">画线</span></>} title="画线工具" pressed={Boolean(drawTool)} menuClassName="w-[200px] max-h-[70vh] overflow-y-auto">
+          <Dropdown label={<><IconPencil /><span className="text-xs">{en ? "Draw" : "画线"}</span></>} title={en ? "Drawing tools" : "画线工具"} pressed={Boolean(drawTool)} menuClassName="w-[220px] max-h-[70vh] overflow-y-auto">
             {drawingMenu}
           </Dropdown>
-          <button type="button" onClick={() => togglePanel("watchlist")} aria-pressed={panel === "watchlist"} className="tb-btn" title="自选列表" aria-label="自选列表">
+          <button type="button" onClick={() => togglePanel("watchlist")} aria-pressed={panel === "watchlist"} className="tb-btn" title={en ? "Watchlist" : "自选列表"} aria-label={en ? "Watchlist" : "自选列表"}>
             <IconWatchlist />
           </button>
-          <button type="button" onClick={() => togglePanel("details")} aria-pressed={panel === "details"} className="tb-btn" title="商品详情" aria-label="商品详情">
+          <button type="button" onClick={() => togglePanel("details")} aria-pressed={panel === "details"} className="tb-btn" title={en ? "Symbol details" : "商品详情"} aria-label={en ? "Symbol details" : "商品详情"}>
             <IconDetails />
           </button>
-          <button type="button" onClick={() => togglePanel("notes")} aria-pressed={panel === "notes"} className="tb-btn" title="笔记" aria-label="笔记">
+          <button type="button" onClick={() => togglePanel("notes")} aria-pressed={panel === "notes"} className="tb-btn" title={en ? "Notes" : "笔记"} aria-label={en ? "Notes" : "笔记"}>
             <IconNotes />
           </button>
-          <button type="button" onClick={() => togglePanel("alerts")} aria-pressed={panel === "alerts"} className="tb-btn" title="警报列表" aria-label="警报列表">
+          <button type="button" onClick={() => togglePanel("alerts")} aria-pressed={panel === "alerts"} className="tb-btn" title={en ? "Alerts" : "警报列表"} aria-label={en ? "Alerts" : "警报列表"}>
             <IconAlarm />
           </button>
         </span>
         <span className="min-w-2 flex-1" />
-        <button type="button" onClick={() => setReloadTick((n) => n + 1)} disabled={loading || fetching} className="tb-btn" title={`刷新 · ${loading || fetching ? "加载中…" : syncText}`} aria-label="刷新">
+        <button
+          type="button"
+          onClick={() => setReloadTick((n) => n + 1)}
+          disabled={loading || fetching}
+          className="tb-btn"
+          title={`${en ? "Refresh" : "刷新"} · ${loading || fetching ? (en ? "Loading…" : "加载中…") : syncText}`}
+          aria-label={en ? "Refresh" : "刷新"}
+        >
           <IconRefresh className={loading || fetching ? "animate-spin" : ""} />
         </button>
-        <Dropdown label={<IconCamera />} title="拍快照" className="tb-btn" menuClassName="min-w-[13rem]">
+        <Dropdown label={<IconCamera />} title={en ? "Take a snapshot" : "拍快照"} className="tb-btn" menuClassName="min-w-[13rem]">
           {(close) => {
             const item = (label: string, keys: string, run: () => void, disabled?: string) => (
               <button
@@ -1010,40 +1034,40 @@ export function ChartView({
               </button>
             );
             const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
-            const noChart = bars?.length ? undefined : "图表还没加载好";
+            const noChart = bars?.length ? undefined : en ? "Chart not ready yet" : "图表还没加载好";
             return (
               <>
-                {item("下载图片", mac ? "⌘⌥S" : "Ctrl+Alt+S", downloadImage, noChart)}
-                {item("复制图片", "", copyImage, noChart ?? (canCopyImage() ? undefined : "浏览器只在 HTTPS 页面允许复制图片"))}
-                {item("复制链接", mac ? "⌥S" : "Alt+S", copyLink)}
-                {item("在 X 上分享", "", postToX)}
-                {canShareImage() && item("分享…", "", shareImage, noChart)}
+                {item(en ? "Download image" : "下载图片", mac ? "⌘⌥S" : "Ctrl+Alt+S", downloadImage, noChart)}
+                {item(en ? "Copy image" : "复制图片", "", copyImage, noChart ?? (canCopyImage() ? undefined : en ? "Browser allows copying images only on HTTPS" : "浏览器只在 HTTPS 页面允许复制图片"))}
+                {item(en ? "Copy link" : "复制链接", mac ? "⌥S" : "Alt+S", copyLink)}
+                {item(en ? "Share on X" : "在 X 上分享", "", postToX)}
+                {canShareImage() && item(en ? "Share…" : "分享…", "", shareImage, noChart)}
               </>
             );
           }}
         </Dropdown>
         {/* the site header (and its "?") is hidden in fullscreen */}
         {fullscreen && (
-          <button type="button" onClick={() => openHelp()} className="tb-btn" title="帮助与反馈 · ?" aria-label="帮助与反馈">
+          <button type="button" onClick={() => openHelp()} className="tb-btn" title={en ? "Help & feedback · ?" : "帮助与反馈 · ?"} aria-label={en ? "Help & feedback" : "帮助与反馈"}>
             <IconHelp />
           </button>
         )}
-        <button type="button" onClick={toggleFullscreen} className="tb-btn" title={fullscreen ? "退出全屏" : "全屏"} aria-label={fullscreen ? "退出全屏" : "全屏"}>
+        <button type="button" onClick={toggleFullscreen} className="tb-btn" title={fullscreen ? (en ? "Exit fullscreen" : "退出全屏") : en ? "Fullscreen" : "全屏"} aria-label={fullscreen ? (en ? "Exit fullscreen" : "退出全屏") : en ? "Fullscreen" : "全屏"}>
           <IconFullscreen exit={fullscreen} />
         </button>
       </div>
 
-      {(shownError || message) && <p className="shrink-0 border-b border-line px-3 py-1 text-xs text-down">{shownError ? `加载失败：${shownError}` : message}</p>}
+      {(shownError || message) && <p className="shrink-0 border-b border-line px-3 py-1 text-xs text-down">{shownError ? `${en ? "Load failed: " : "加载失败："}${shownError}` : message}</p>}
 
       <div className="flex min-h-0 flex-1">
         {/* left drawing toolbar */}
-        <div className="hidden w-[42px] shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-1.5 min-[769px]:flex" role="toolbar" aria-label="画线工具" aria-orientation="vertical">
-          <button type="button" onClick={() => chooseTool(null)} aria-pressed={!drawTool} className="tb-btn" title="十字光标 · Esc" aria-label="十字光标">
+        <div className="hidden w-[42px] shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-1.5 min-[769px]:flex" role="toolbar" aria-label={en ? "Drawing tools" : "画线工具"} aria-orientation="vertical">
+          <button type="button" onClick={() => chooseTool(null)} aria-pressed={!drawTool} className="tb-btn" title={en ? "Crosshair · Esc" : "十字光标 · Esc"} aria-label={en ? "Crosshair" : "十字光标"}>
             <IconCursor />
           </button>
           <DrawToolGroups active={drawTool} remembered={groupTools} onPick={(tool) => chooseTool(tool)} />
           <span className="tb-sep-h" />
-          <button type="button" onClick={toggleMeasure} aria-pressed={drawTool === MEASURE_TOOL} className="tb-btn" title="测量 · Shift + 点击" aria-label="测量">
+          <button type="button" onClick={toggleMeasure} aria-pressed={drawTool === MEASURE_TOOL} className="tb-btn" title={en ? "Measure · Shift + Click" : "测量 · Shift + 点击"} aria-label={en ? "Measure" : "测量"}>
             <IconRuler />
           </button>
           <span className="tb-sep-h" />
@@ -1052,8 +1076,8 @@ export function ChartView({
             onClick={() => setDrawing({ ...drawing, magnet: !drawing.magnet })}
             aria-pressed={drawing.magnet}
             className="tb-btn"
-            title={drawing.magnet ? "磁铁模式：开（吸附到开高低收）" : "磁铁模式"}
-            aria-label="磁铁模式"
+            title={drawing.magnet ? (en ? "Magnet mode: ON (snaps to OHLC)" : "磁铁模式：开（吸附到开高低收）") : en ? "Magnet mode" : "磁铁模式"}
+            aria-label={en ? "Magnet mode" : "磁铁模式"}
           >
             <IconMagnet />
           </button>
@@ -1062,8 +1086,8 @@ export function ChartView({
             onClick={() => setDrawing({ ...drawing, locked: !drawing.locked })}
             aria-pressed={drawing.locked}
             className="tb-btn"
-            title={drawing.locked ? "解锁所有绘图" : "锁定所有绘图"}
-            aria-label="锁定所有绘图"
+            title={drawing.locked ? (en ? "Unlock all drawings" : "解锁所有绘图") : en ? "Lock all drawings" : "锁定所有绘图"}
+            aria-label={en ? "Lock all drawings" : "锁定所有绘图"}
           >
             <IconLock open={!drawing.locked} />
           </button>
@@ -1072,12 +1096,12 @@ export function ChartView({
             onClick={toggleHidden}
             aria-pressed={someHidden}
             className="tb-btn"
-            title={someHidden ? "显示所有绘图" : "隐藏所有绘图"}
-            aria-label={someHidden ? "显示所有绘图" : "隐藏所有绘图"}
+            title={someHidden ? (en ? "Show all drawings" : "显示所有绘图") : en ? "Hide all drawings" : "隐藏所有绘图"}
+            aria-label={someHidden ? (en ? "Show all drawings" : "显示所有绘图") : en ? "Hide all drawings" : "隐藏所有绘图"}
           >
             <IconEye off={someHidden} />
           </button>
-          <button type="button" onClick={clearDrawings} disabled={chartState.overlays.length === 0} className="tb-btn" title="删除所有绘图" aria-label="删除所有绘图">
+          <button type="button" onClick={clearDrawings} disabled={chartState.overlays.length === 0} className="tb-btn" title={en ? "Remove all drawings" : "删除所有绘图"} aria-label={en ? "Remove all drawings" : "删除所有绘图"}>
             <IconTrash />
           </button>
         </div>
@@ -1086,12 +1110,20 @@ export function ChartView({
           <div className="relative min-h-0 flex-1">
             {fetching && !data && (
               <div className="pointer-events-none absolute top-1/2 left-1/2 z-20 -translate-x-1/2 -translate-y-1/2 text-xs text-muted" role="status">
-                正在拉取 {name} 的日线…
+                {en ? `Fetching daily bars for ${name}…` : `正在拉取 ${name} 的日线…`}
               </div>
             )}
             {drawLabel && (
               <div className="pointer-events-none absolute top-2 left-1/2 z-20 -translate-x-1/2 rounded border border-line bg-card/95 px-2 py-1 text-[11px] text-muted" role="status">
-                {drawLabel} · {drawTool && SUBPANE_DRAWINGS.has(drawTool) ? "在主图或副图上点击" : "在主图上点击"}{drawTool && OPEN_DRAWINGS.has(drawTool) ? " · 双击或回车结束" : ""} · Esc 退出
+                {drawLabel} ·{" "}
+                {drawTool && SUBPANE_DRAWINGS.has(drawTool)
+                  ? en
+                    ? "Click on main or sub pane"
+                    : "在主图或副图上点击"
+                  : en
+                    ? "Click on main pane"
+                    : "在主图上点击"}
+                {drawTool && OPEN_DRAWINGS.has(drawTool) ? (en ? " · Double-click or Enter to finish" : " · 双击或回车结束") : ""} · {en ? "Esc to exit" : "Esc 退出"}
               </div>
             )}
             <div className="absolute inset-0">
@@ -1137,10 +1169,16 @@ export function ChartView({
           </div>
 
           {/* bottom bar: date ranges left, scale toggles right */}
-          <div className="scroll-row flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-line px-1.5" role="toolbar" aria-label="范围与坐标">
+          <div className="scroll-row flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-line px-1.5" role="toolbar" aria-label={en ? "Range and scale" : "范围与坐标"}>
             {RANGES.map((r) => (
-              <button key={r.label} type="button" onClick={() => fitRange(r.years)} className="tb-btn h-6 px-1.5 text-xs" title={r.years ? `显示最近 ${r.years} 年` : "显示全部历史"}>
-                {r.label}
+              <button
+                key={r.label}
+                type="button"
+                onClick={() => fitRange(r.years)}
+                className="tb-btn h-6 px-1.5 text-xs"
+                title={r.years ? (en ? `Show last ${r.years} ${r.years === 1 ? "year" : "years"}` : `显示最近 ${r.years} 年`) : en ? "Show all history" : "显示全部历史"}
+              >
+                {rangeLabel(r.years, locale)}
               </button>
             ))}
             <span className="min-w-2 flex-1" />
@@ -1153,7 +1191,7 @@ export function ChartView({
               }}
               aria-pressed={prices === "total"}
               className="tb-btn h-6 px-1.5 text-xs"
-              title="ADJ 含分红：把分红折进价格（总回报）"
+              title={en ? "ADJ (total return): includes reinvested dividends" : "ADJ 含分红：把分红折进价格（总回报）"}
             >
               ADJ
             </button>
@@ -1171,7 +1209,7 @@ export function ChartView({
               aria-pressed={percentOn}
               data-locked={forcedPercent}
               className="tb-btn h-6 px-1.5 text-xs"
-              title={forcedPercent ? "比较模式下使用百分比坐标" : "百分比坐标"}
+              title={forcedPercent ? (en ? "Percent scale is required in compare mode" : "比较模式下使用百分比坐标") : en ? "Percent scale" : "百分比坐标"}
             >
               %
             </button>
@@ -1185,7 +1223,19 @@ export function ChartView({
               aria-pressed={log && !percentOn && !nonPositive}
               disabled={forcedPercent || nonPositive}
               className="tb-btn h-6 px-1.5 text-xs"
-              title={nonPositive ? "价格里有 0 或负数，不能用对数坐标" : forcedPercent ? "比较模式下使用百分比坐标" : "对数坐标"}
+              title={
+                nonPositive
+                  ? en
+                    ? "Prices ≤ 0 cannot use log scale"
+                    : "价格里有 0 或负数，不能用对数坐标"
+                  : forcedPercent
+                    ? en
+                      ? "Percent scale is required in compare mode"
+                      : "比较模式下使用百分比坐标"
+                    : en
+                      ? "Log scale"
+                      : "对数坐标"
+              }
             >
               log
             </button>
@@ -1194,9 +1244,17 @@ export function ChartView({
               onClick={() => control.current?.setAutoScale(!autoScale)}
               aria-pressed={autoScale}
               className="tb-btn h-6 px-1.5 text-xs"
-              title={autoScale ? "自动缩放价格坐标：开（点击关闭后可上下拖动图表）· Alt+R 重置图表" : "自动缩放价格坐标：关（点击恢复）· Alt+R 重置图表"}
+              title={
+                autoScale
+                  ? en
+                    ? "Auto scale: ON (click to pan vertically) · Alt+R to reset"
+                    : "自动缩放价格坐标：开（点击关闭后可上下拖动图表）· Alt+R 重置图表"
+                  : en
+                    ? "Auto scale: OFF (click to re-enable) · Alt+R to reset"
+                    : "自动缩放价格坐标：关（点击恢复）· Alt+R 重置图表"
+              }
             >
-              自动
+              {en ? "auto" : "自动"}
             </button>
           </div>
         </div>
@@ -1204,17 +1262,24 @@ export function ChartView({
         {panel && wide && <div className="w-[280px] shrink-0 border-l border-line">{panelContent}</div>}
 
         {/* right icon strip */}
-        <div className="hidden w-[42px] shrink-0 flex-col items-center gap-0.5 border-l border-line py-1.5 min-[769px]:flex" role="toolbar" aria-label="侧栏" aria-orientation="vertical">
-          <button type="button" onClick={() => togglePanel("watchlist")} aria-pressed={panel === "watchlist"} className="tb-btn" title="自选列表 · Space / Shift+Space 下一只 / 上一只" aria-label="自选列表">
+        <div className="hidden w-[42px] shrink-0 flex-col items-center gap-0.5 border-l border-line py-1.5 min-[769px]:flex" role="toolbar" aria-label={en ? "Sidebar" : "侧栏"} aria-orientation="vertical">
+          <button
+            type="button"
+            onClick={() => togglePanel("watchlist")}
+            aria-pressed={panel === "watchlist"}
+            className="tb-btn"
+            title={en ? "Watchlist · Space / Shift+Space next / prev" : "自选列表 · Space / Shift+Space 下一只 / 上一只"}
+            aria-label={en ? "Watchlist" : "自选列表"}
+          >
             <IconWatchlist />
           </button>
-          <button type="button" onClick={() => togglePanel("details")} aria-pressed={panel === "details"} className="tb-btn" title="商品详情" aria-label="商品详情">
+          <button type="button" onClick={() => togglePanel("details")} aria-pressed={panel === "details"} className="tb-btn" title={en ? "Symbol details" : "商品详情"} aria-label={en ? "Symbol details" : "商品详情"}>
             <IconDetails />
           </button>
-          <button type="button" onClick={() => togglePanel("notes")} aria-pressed={panel === "notes"} className="tb-btn" title="笔记" aria-label="笔记">
+          <button type="button" onClick={() => togglePanel("notes")} aria-pressed={panel === "notes"} className="tb-btn" title={en ? "Notes" : "笔记"} aria-label={en ? "Notes" : "笔记"}>
             <IconNotes />
           </button>
-          <button type="button" onClick={() => togglePanel("alerts")} aria-pressed={panel === "alerts"} className="tb-btn" title="警报" aria-label="警报列表">
+          <button type="button" onClick={() => togglePanel("alerts")} aria-pressed={panel === "alerts"} className="tb-btn" title={en ? "Alerts" : "警报"} aria-label={en ? "Alerts" : "警报列表"}>
             <IconAlarm />
           </button>
         </div>
@@ -1292,7 +1357,7 @@ export function ChartView({
             aliases={aliases}
             bench={bench}
             onSaved={() => {
-              toast(dialog.alert ? "已保存警报" : "已创建警报");
+              toast(dialog.alert ? (en ? "Alert saved" : "已保存警报") : en ? "Alert created" : "已创建警报");
               setDialog(null);
             }}
             onClose={() => setDialog(null)}
@@ -1305,17 +1370,26 @@ export function ChartView({
         ]);
         const parkedCount = countParkedOverlays(chartState.overlays, dataTf, openSubPanes);
         return (
-          <Dialog title="删除所有绘图" onClose={() => setDialog(null)} className="max-w-[360px]">
+          <Dialog title={en ? "Remove all drawings" : "删除所有绘图"} onClose={() => setDialog(null)} className="max-w-[360px]">
             <div className="p-4 text-sm">
-              删除这个标的的全部 {chartState.overlays.length} 个绘图？
-              {parkedCount > 0 && <span className="text-muted">（含其他周期或已关闭副图上的 {parkedCount} 条）</span>}
+              {en ? (
+                <>
+                  Remove all {chartState.overlays.length} {chartState.overlays.length === 1 ? "drawing" : "drawings"} on this symbol?
+                  {parkedCount > 0 && <span className="text-muted"> (including {parkedCount} on other timeframes or closed panes)</span>}
+                </>
+              ) : (
+                <>
+                  删除这个标的的全部 {chartState.overlays.length} 个绘图？
+                  {parkedCount > 0 && <span className="text-muted">（含其他周期或已关闭副图上的 {parkedCount} 条）</span>}
+                </>
+              )}
             </div>
             <div className="flex justify-end gap-2 border-t border-line px-4 py-3">
               <button type="button" className="btn" onClick={() => setDialog(null)}>
-                取消
+                {en ? "Cancel" : "取消"}
               </button>
               <button type="button" className="btn btn-primary" autoFocus onClick={confirmClearDrawings}>
-                删除
+                {en ? "Delete" : "删除"}
               </button>
             </div>
           </Dialog>

@@ -1,3 +1,5 @@
+import type { Locale } from "./i18n";
+
 export const SOURCES = ["yahoo", "binance", "tv", "data"] as const;
 export type Source = (typeof SOURCES)[number];
 
@@ -8,6 +10,17 @@ export const SOURCE_LABELS: Record<Source, string> = {
   data: "数据集",
 };
 
+const SOURCE_LABELS_EN: Record<Source, string> = {
+  yahoo: "Yahoo",
+  binance: "Binance",
+  tv: "TradingView",
+  data: "Dataset",
+};
+
+export function sourceLabel(source: Source, locale: Locale = "zh"): string {
+  return locale === "en" ? SOURCE_LABELS_EN[source] : SOURCE_LABELS[source];
+}
+
 /** A dataset or series name: file-name safe, never `.` or `..`. */
 export const DATA_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** `data:<dataset>/<series>`, case-sensitive. */
@@ -17,8 +30,21 @@ export type Timeframe = "D" | "3D" | "W" | "M" | "Q" | "Y";
 export const TIMEFRAMES: Timeframe[] = ["D", "3D", "W", "M", "Q", "Y"];
 export const TF_LABELS: Record<Timeframe, string> = { D: "日", "3D": "3日", W: "周", M: "月", Q: "季", Y: "年" };
 
-/** 「英伟达 NVDA · 周线」: the page title, and what a shared chart is called. */
-export const chartTitle = (name: string, ticker: string, tf: Timeframe) => `${name === ticker ? ticker : `${name} ${ticker}`} · ${TF_LABELS[tf]}线`;
+const TF_NAMES_EN: Record<Timeframe, string> = { D: "Daily", "3D": "3-Day", W: "Weekly", M: "Monthly", Q: "Quarterly", Y: "Yearly" };
+
+/** Compact timeframe badge (`D` / `W` in English, `日` / `周` in Chinese). */
+export function tfLabel(tf: Timeframe, locale: Locale = "zh"): string {
+  return locale === "en" ? tf : TF_LABELS[tf];
+}
+
+/** Full timeframe phrase (`Weekly` in English, `周线` in Chinese). */
+export function tfName(tf: Timeframe, locale: Locale = "zh"): string {
+  return locale === "en" ? TF_NAMES_EN[tf] : `${TF_LABELS[tf]}线`;
+}
+
+/** Page title and exported chart heading. */
+export const chartTitle = (name: string, ticker: string, tf: Timeframe, locale: Locale = "zh") =>
+  `${name === ticker ? ticker : `${name} ${ticker}`} · ${tfName(tf, locale)}`;
 
 export function isSource(value: unknown): value is Source {
   return typeof value === "string" && (SOURCES as readonly string[]).includes(value);

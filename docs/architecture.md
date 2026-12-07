@@ -1,6 +1,6 @@
 # Architecture and conventions
 
-A map of the code and the conventions it follows, for anyone changing hebi8/market. The specs behind each part are in [design.md](design.md), the source tree in [maintainers.md](maintainers.md#源码结构), branches and releases in [maintainers.md](maintainers.md#分支与发版); those two docs are in Chinese, like the app's interface. Code and comments are in English.
+A map of the code and the conventions it follows, for anyone changing hebi8/market. The specs behind each part are in [design.md](design.md), the source tree in [maintainers.md](maintainers.md#源码结构), branches and releases in [maintainers.md](maintainers.md#分支与发版); those two docs are in Chinese, while the web interface supports both Chinese and English (external notifications, OG cards, release notes, and MCP outputs stay in Chinese). Code and comments are in English.
 
 ## Vault and cache
 

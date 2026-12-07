@@ -1,5 +1,6 @@
 /** Shared by ChartView and KChart; kept free of klinecharts so the page can be server-rendered. */
 import type { LineOverride } from "@/lib/config";
+import type { Locale } from "@/lib/i18n";
 import type { LineDash } from "./drawing-style";
 
 export interface IndicatorSpec {
@@ -269,6 +270,103 @@ export const DRAW_GROUPS: DrawGroup[] = [
 
 export const DRAW_TOOLS: DrawTool[] = DRAW_GROUPS.flatMap((g) => g.sections.flatMap((s) => s.tools));
 
+const DRAW_GROUP_LABELS_EN: Record<string, string> = {
+  lines: "Trend Line Tools",
+  fib: "Gann and Fibonacci Tools",
+  patterns: "Patterns",
+  forecast: "Prediction and Measurement Tools",
+  shapes: "Geometric Shapes",
+  annotation: "Annotation Tools",
+};
+
+const DRAW_SECTION_LABELS_EN: Record<string, string> = {
+  线条: "Lines",
+  通道: "Channels",
+  叉: "Pitchforks",
+  斐波那契: "Fibonacci",
+  江恩: "Gann",
+  图表形态: "Chart Patterns",
+  艾略特波浪: "Elliott Waves",
+  预测: "Forecasting",
+  测量: "Measurement",
+  画笔: "Brushes",
+  形状: "Shapes",
+  文字和注释: "Text & Notes",
+  箭头: "Arrows",
+};
+
+const DRAW_TOOL_LABELS_EN: Record<string, string> = {
+  segment: "Trend Line",
+  rayLine: "Ray",
+  infoLine: "Info Line",
+  straightLine: "Extended Line",
+  trendAngle: "Trend Angle",
+  horizontalStraightLine: "Horizontal Line",
+  horizontalRayLine: "Horizontal Ray",
+  verticalStraightLine: "Vertical Line",
+  crossLine: "Cross Line",
+  parallelChannel: "Parallel Channel",
+  regressionTrend: "Regression Trend",
+  priceChannelLine: "Price Channel",
+  pitchfork: "Pitchfork",
+  fibonacciLine: "Fib Retracement",
+  fibExtension: "Trend-Based Fib Extension",
+  fibChannel: "Fib Channel",
+  fibTimeZone: "Fib Time Zone",
+  fibFan: "Fib Speed Resistance Fan",
+  fibCircles: "Fib Circles",
+  fibSpiral: "Fib Spiral",
+  fibArcs: "Fib Speed Resistance Arcs",
+  gannBox: "Gann Box",
+  gannFan: "Gann Fan",
+  xabcd: "XABCD Pattern",
+  abcd: "ABCD Pattern",
+  trianglePattern: "Triangle Pattern",
+  headShoulders: "Head and Shoulders",
+  elliottImpulse: "Elliott Impulse Wave (12345)",
+  elliottCorrection: "Elliott Correction Wave (ABC)",
+  elliottTriangle: "Elliott Triangle Wave (ABCDE)",
+  elliottDoubleCombo: "Elliott Double Combo Wave (WXY)",
+  longPosition: "Long Position",
+  shortPosition: "Short Position",
+  priceRange: "Price Range",
+  dateRange: "Date Range",
+  datePriceRange: "Date and Price Range",
+  brush: "Brush",
+  rect: "Rectangle",
+  path: "Path",
+  circle: "Circle",
+  ellipse: "Ellipse",
+  polyline: "Polyline",
+  triangle: "Triangle",
+  arc: "Arc",
+  curve: "Curve",
+  text: "Text",
+  simpleAnnotation: "Note",
+  priceLabel: "Price Label",
+  flag: "Flag Mark",
+  arrow: "Arrow",
+  arrowMarkUp: "Arrow Mark Up",
+  arrowMarkDown: "Arrow Mark Down",
+};
+
+export function drawToolLabel(name: string, locale: Locale = "zh"): string {
+  if (locale === "en" && Object.hasOwn(DRAW_TOOL_LABELS_EN, name)) return DRAW_TOOL_LABELS_EN[name];
+  return DRAW_TOOLS.find((t) => t.name === name)?.label ?? name;
+}
+
+export function drawGroups(locale: Locale = "zh"): DrawGroup[] {
+  if (locale !== "en") return DRAW_GROUPS;
+  return DRAW_GROUPS.map((g) => ({
+    ...g,
+    label: DRAW_GROUP_LABELS_EN[g.id] ?? g.label,
+    sections: g.sections.map((s) => ({
+      label: DRAW_SECTION_LABELS_EN[s.label] ?? s.label,
+      tools: s.tools.map((t) => ({ ...t, label: DRAW_TOOL_LABELS_EN[t.name] ?? t.label })),
+    })),
+  }));
+}
+
 /**
  * TradingView's 测量 (Shift + click, or the ruler on the left toolbar): an overlay like the drawings
  * while it is up, but not one of them: never saved, selected or undone.
@@ -345,3 +443,8 @@ export const RANGES: { label: string; years: number | null }[] = [
   { label: "10年", years: 10 },
   { label: "全部", years: null },
 ];
+
+export function rangeLabel(years: number | null, locale: Locale = "zh"): string {
+  if (locale === "en") return years === null ? "All" : `${years}Y`;
+  return years === null ? "全部" : `${years}年`;
+}

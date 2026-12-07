@@ -7,6 +7,8 @@
  * (`.github/workflows/app-feedback.yml`) reads `type` / `autoFix` from the context block instead.
  */
 
+import type { Locale } from "./i18n";
+
 export const FEEDBACK_TYPES = [
   { id: "bug", label: "问题" },
   { id: "ux", label: "体验" },
@@ -15,6 +17,17 @@ export const FEEDBACK_TYPES = [
 ] as const;
 
 export type FeedbackType = (typeof FEEDBACK_TYPES)[number]["id"];
+
+const FEEDBACK_TYPES_EN: Record<FeedbackType, string> = {
+  bug: "Bug",
+  ux: "UX",
+  data: "Data",
+  idea: "Idea",
+};
+
+export function feedbackTypeLabel(id: FeedbackType, locale: Locale = "zh"): string {
+  return locale === "en" ? FEEDBACK_TYPES_EN[id] : (FEEDBACK_TYPES.find((t) => t.id === id)?.label ?? id);
+}
 
 export function isFeedbackType(value: unknown): value is FeedbackType {
   return FEEDBACK_TYPES.some((t) => t.id === value);
@@ -156,12 +169,13 @@ export interface FeedbackInput {
 }
 
 /** Validate a submission from the client; throws a message suitable for the UI. */
-export function parseFeedbackInput(raw: unknown): FeedbackInput {
+export function parseFeedbackInput(raw: unknown, locale: Locale = "zh"): FeedbackInput {
+  const en = locale === "en";
   const r = (raw ?? {}) as Record<string, unknown>;
-  if (!isFeedbackType(r.type)) throw new Error("反馈类型不对");
+  if (!isFeedbackType(r.type)) throw new Error(en ? "Invalid feedback type" : "反馈类型不对");
   const title = typeof r.title === "string" ? r.title.trim() : "";
-  if (!title) throw new Error("标题不能为空");
-  if (title.length > 200) throw new Error("标题太长（最多 200 字）");
+  if (!title) throw new Error(en ? "Title is required" : "标题不能为空");
+  if (title.length > 200) throw new Error(en ? "Title is too long (max 200 characters)" : "标题太长（最多 200 字）");
   const description = typeof r.description === "string" ? r.description : "";
   const autoFix = r.autoFix === true;
   let page: Partial<PageInfo> = {};
@@ -176,6 +190,6 @@ export function parseFeedbackInput(raw: unknown): FeedbackInput {
   }
   // type and autoFix come from the form itself, whatever the client put in the context
   const context: FeedbackContext = { v: 1, type: r.type, autoFix, ...page };
-  if (JSON.stringify(context).length > MAX_CONTEXT) throw new Error("附带的页面信息太大");
+  if (JSON.stringify(context).length > MAX_CONTEXT) throw new Error(en ? "Attached page info is too large" : "附带的页面信息太大");
   return { type: r.type, title, description, autoFix, context };
 }

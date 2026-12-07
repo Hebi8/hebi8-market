@@ -7,6 +7,7 @@
 import webpush from "web-push";
 import { publicPost } from "./public-address";
 import { REPO_URL, publicUrl } from "./app-info";
+import type { Locale } from "./i18n";
 import { readJson, writeJson } from "./secrets";
 
 export interface PushDevice {
@@ -45,8 +46,9 @@ export function vapidSubject(): string {
 }
 
 /** "gone": the push service says the subscription no longer exists (404/410), so it can be dropped. */
-export async function sendPush(device: PushDevice, payload: PushPayload, publicOnly = false): Promise<"sent" | "gone"> {
-  if (publicOnly && new URL(device.endpoint).protocol !== "https:") throw new Error("推送地址只支持 https");
+export async function sendPush(device: PushDevice, payload: PushPayload, publicOnly = false, locale: Locale = "zh"): Promise<"sent" | "gone"> {
+  const en = locale === "en";
+  if (publicOnly && new URL(device.endpoint).protocol !== "https:") throw new Error(en ? "Push endpoint must use https" : "推送地址只支持 https");
   const { publicKey, privateKey } = vapidKeys();
   const req = webpush.generateRequestDetails({ endpoint: device.endpoint, keys: device.keys }, JSON.stringify(payload), {
     vapidDetails: { subject: vapidSubject(), publicKey, privateKey },
@@ -57,17 +59,21 @@ export async function sendPush(device: PushDevice, payload: PushPayload, publicO
   let res: Response | undefined;
   let status: number;
   try {
-    if (publicOnly) status = await publicPost(req.endpoint, req.headers, new Uint8Array(req.body), AbortSignal.timeout(TIMEOUT));
+    if (publicOnly) status = await publicPost(req.endpoint, req.headers, new Uint8Array(req.body), AbortSignal.timeout(TIMEOUT), locale);
     else {
       res = await fetch(req.endpoint, { method: req.method, headers: req.headers, body: new Uint8Array(req.body), signal: AbortSignal.timeout(TIMEOUT) });
       status = res.status;
     }
   } catch (err) {
     // the endpoint is the subscription's secret, so only its host goes into logs
-    throw new Error(`${host} 请求失败（${err instanceof Error ? err.name : "error"}）`);
+    const name = err instanceof Error ? err.name : "error";
+    throw new Error(en ? `${host} request failed (${name})` : `${host} 请求失败（${name}）`);
   }
   if (status === 404 || status === 410) return "gone";
-  if (status < 200 || status >= 300) throw new Error(`${host} ${status}${publicOnly ? "" : `：${(await res!.text().catch(() => "")).slice(0, 200)}`}`);
+  if (status < 200 || status >= 300) {
+    const detail = publicOnly ? "" : `${en ? ": " : "："}${(await res!.text().catch(() => "")).slice(0, 200)}`;
+    throw new Error(`${host} ${status}${detail}`);
+  }
   return "sent";
 }
 

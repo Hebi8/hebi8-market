@@ -3,6 +3,7 @@
  * datasets asked over the network, then filtered and ranked. Server only; `/api/search` and the
  * MCP tool share it.
  */
+import type { Locale } from "./i18n";
 import { filterYahoo, isCJK, looksLikeYield, needsTv, rankExternal, type SearchContext, type SearchResult } from "./search";
 import { adapters } from "./sources";
 import type { SearchHit } from "./sources/types";
@@ -19,7 +20,7 @@ async function searchTv(q: string): Promise<SearchHit[]> {
 }
 
 /** External results for a normalized, non-empty query; a source that fails just has none. */
-export async function searchExternal(q: string, ctx: SearchContext): Promise<SearchResult[]> {
+export async function searchExternal(q: string, ctx: SearchContext, locale: Locale = "zh"): Promise<SearchResult[]> {
   // Yahoo rejects CJK outright; Binance pairs are ASCII anyway. `data:` asks only the datasets.
   const ascii = !isCJK(q) && !/^data:/i.test(q);
   const [yahoo, binance, data] = await Promise.all([
@@ -29,5 +30,5 @@ export async function searchExternal(q: string, ctx: SearchContext): Promise<Sea
   ]);
   // counted after filtering: COPPER finds only futures on Yahoo, which are all dropped
   const tv = needsTv(q, filterYahoo(q, yahoo).length) && !/^data:/i.test(q) ? await searchTv(q) : [];
-  return rankExternal(q, { yahoo, binance, tv, data }, ctx);
+  return rankExternal(q, { yahoo, binance, tv, data }, ctx, locale);
 }

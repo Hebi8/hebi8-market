@@ -4,6 +4,7 @@
  * secrets dir (`{ "base": "https://api.openai.com/v1", "key": "sk-…", "model": "…" }`); without
  * the file there is no translation and the page does not offer one.
  */
+import type { Locale } from "./i18n";
 import { readJson } from "./secrets";
 
 export interface LlmConfig {
@@ -28,11 +29,11 @@ const log = (msg: string) => console.warn(`[hebi8m] translate: ${msg}`);
 
 // A model that cannot be reached or answers with an error is not for the person who clicked to
 // fix: they are told to try again later, and the status and what came back go to the server log.
-const UNREACHABLE = "连不上翻译服务，请稍后再试";
-const FAILED = "翻译服务返回了错误，请稍后再试";
+const unreachable = (locale: Locale) => (locale === "en" ? "Cannot reach the translation service. Please try again later." : "连不上翻译服务，请稍后再试");
+const failed = (locale: Locale) => (locale === "en" ? "Translation service returned an error. Please try again later." : "翻译服务返回了错误，请稍后再试");
 
 /** The model's Simplified Chinese for `text`; throws what to tell the person when it fails. */
-export async function translateToChinese(text: string, llm: LlmConfig): Promise<string> {
+export async function translateToChinese(text: string, llm: LlmConfig, locale: Locale = "zh"): Promise<string> {
   let res: Response;
   try {
     res = await fetch(`${llm.base.replace(/\/+$/, "")}/chat/completions`, {
@@ -51,7 +52,7 @@ export async function translateToChinese(text: string, llm: LlmConfig): Promise<
     });
   } catch (err) {
     log(`no answer from ${llm.base}: ${err instanceof Error ? err.message : String(err)}`);
-    throw new Error(UNREACHABLE);
+    throw new Error(unreachable(locale));
   }
   const body = await res.text();
   let content: unknown;
@@ -62,7 +63,7 @@ export async function translateToChinese(text: string, llm: LlmConfig): Promise<
   }
   if (!res.ok || typeof content !== "string" || !content.trim()) {
     log(`model API ${res.status}: ${body.slice(0, 300)}`);
-    throw new Error(FAILED);
+    throw new Error(failed(locale));
   }
   return content.trim();
 }

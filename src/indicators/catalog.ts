@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/i18n";
 import type { Timeframe } from "@/lib/symbols";
 
 export interface IndicatorDef {
@@ -45,4 +46,25 @@ export const INDICATORS: IndicatorDef[] = [
 
 export function findIndicator(name: string): IndicatorDef | undefined {
   return INDICATORS.find((d) => d.name === name);
+}
+
+const INDICATOR_EN: Record<string, { label: string; hint: string }> = {
+  MA: { label: "MA", hint: "Simple moving average" },
+  EMA: { label: "EMA", hint: "Exponential moving average" },
+  BOLL: { label: "BOLL", hint: "Period, standard deviation multiplier" },
+  VOL: { label: "Volume", hint: "Volume MA period (e.g. 20), leave blank for no MA" },
+  MACD: { label: "MACD", hint: "Fast, slow, signal" },
+  RSI: { label: "RSI", hint: "Period" },
+  DD: { label: "Drawdown", hint: "Drop from all-time high close (no parameters)" },
+  RS: { label: "Relative Strength", hint: "Ratio against benchmark; parameter is MA period" },
+};
+
+export function indicatorLabel(name: string, locale: Locale = "zh"): string {
+  if (locale === "en" && Object.hasOwn(INDICATOR_EN, name)) return INDICATOR_EN[name].label;
+  return findIndicator(name)?.label ?? name;
+}
+
+export function indicatorHint(name: string, locale: Locale = "zh"): string {
+  if (locale === "en" && Object.hasOwn(INDICATOR_EN, name)) return INDICATOR_EN[name].hint;
+  return findIndicator(name)?.hint ?? "";
 }

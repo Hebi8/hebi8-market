@@ -2,6 +2,7 @@
  * What a symbol is (design §2.8), the parts shared by the server and the 商品详情 panel: when the
  * weekly facts are due again, the numbers that follow the price, and how they are written.
  */
+import type { Locale } from "./i18n";
 import type { ProfileLink } from "./links";
 import type { SourceProfile } from "./sources/types";
 import { localDay } from "./time";
@@ -75,8 +76,8 @@ export function fmtAmount(value: number): string {
  * From the hours in TradingView's notation (`TradingCalendar.hours`): the newest version's hours
  * for an ordinary weekday; other days' hours and auction windows are left out.
  */
-export function fmtHours(hours: string): string | null {
-  if (hours === "24x7") return "全天";
+export function fmtHours(hours: string, locale: Locale = "zh"): string | null {
+  if (hours === "24x7") return locale === "en" ? "24/7" : "全天";
   const parts = hours.split("/").at(-1)!.replace(/#\d{8}$/, "").split("|");
   const regular = (parts.find((p) => !/:\d+$/.test(p)) ?? parts[0]).replace(/:\d+$/, "");
   const sessions = regular.split(/[,SU]/).flatMap((s) => {
