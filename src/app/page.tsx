@@ -4,6 +4,7 @@ import { ConfigErrorView } from "@/components/ConfigErrorView";
 import { Overview, type OverviewData, type OverviewRow } from "@/components/Overview";
 import { compileFormula } from "@/indicators/formula-indicators";
 import { alertBadges, alertViews } from "@/lib/alert-view";
+import { aliasOf } from "@/lib/config";
 import { getLocale } from "@/lib/i18n-server";
 import { benchLabel, nameOf } from "@/lib/names";
 import { overviewStats } from "@/lib/quotes";
@@ -20,7 +21,7 @@ const daysAgo = (ms: number) => Math.floor((Date.now() - ms) / 86400000);
 
 export default async function Home() {
   const [viewer, locale] = await Promise.all([getViewer(), getLocale()]);
-  const { config, error } = readConfigSafe(viewer.dir);
+  const { config, error } = readConfigSafe(viewer.dir, locale);
   if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} locale={locale} />;
 
   const symbols = listSymbols();
@@ -32,7 +33,7 @@ export default async function Home() {
   const badges = viewer.canWrite ? alertBadges(viewer.vault, config, new Date(), locale) : {};
   const columns: OverviewColumn[] = config.columns.map((c) => ({
     ...c,
-    error: compileFormula(c.formula, { aliases: config.aliases }).error,
+    error: compileFormula(c.formula, { aliases: config.aliases }, locale).error,
   }));
 
   const groups = config.groups.map((g) => ({
@@ -48,6 +49,7 @@ export default async function Home() {
         source: isSynthetic(item.key) ? "expr" : parseKey(item.key).source,
         currency: row?.currency ?? null,
         bench: item.bench,
+        benchRef: item.bench ? (aliasOf(config.aliases, item.bench) ?? item.bench) : null,
         benchLabel: item.bench ? benchLabel(config, item.bench, symbols[item.bench]?.name, locale) : null,
         stats: itemStats,
         columns: Object.fromEntries(

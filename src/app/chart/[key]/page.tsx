@@ -22,18 +22,22 @@ export const dynamic = "force-dynamic";
 /** 「英伟达 NVDA · 周线」 in the viewer's names and timeframe; the card a link unfurls into is opengraph-image.tsx. */
 export async function generateMetadata({ params }: { params: Promise<{ key: string }> }): Promise<Metadata> {
   const key = decodeChartKey((await params).key);
-  const { config } = readConfigSafe((await getViewer()).dir);
+  const [viewer, locale] = await Promise.all([getViewer(), getLocale()]);
+  const { config } = readConfigSafe(viewer.dir);
   if (!config || !isValidKey(key)) return { title: key };
-  const name = nameOf(config, key, listSymbols()[key]?.name);
-  const title = chartTitle(name, isSynthetic(key) ? synthName(key) : tickerOf(key), config.chart.tf);
-  const description = `${name}（${key}）的长期 K 线、指标与对比，在 ${BRAND} 上做周度复盘。`;
+  const sourceName = listSymbols()[key]?.name;
+  const ticker = isSynthetic(key) ? synthName(key) : tickerOf(key);
+  const title = chartTitle(nameOf(config, key, sourceName, locale), ticker, config.chart.tf, locale);
+  const zhName = nameOf(config, key, sourceName, "zh");
+  const ogTitle = chartTitle(zhName, ticker, config.chart.tf, "zh");
+  const description = `${zhName}（${key}）的长期 K 线、指标与对比，在 ${BRAND} 上做周度复盘。`;
   const url = `/chart/${encodeURIComponent(key)}`;
   return {
     title,
     description,
     alternates: { canonical: url },
-    openGraph: { type: "website", siteName: BRAND, locale: "zh_CN", title: `${title} · ${BRAND}`, description, url },
-    twitter: { card: "summary_large_image", title: `${title} · ${BRAND}`, description },
+    openGraph: { type: "website", siteName: BRAND, locale: "zh_CN", title: `${ogTitle} · ${BRAND}`, description, url },
+    twitter: { card: "summary_large_image", title: `${ogTitle} · ${BRAND}`, description },
   };
 }
 
@@ -41,8 +45,8 @@ export default async function ChartPage({ params }: { params: Promise<{ key: str
   const key = decodeChartKey((await params).key);
   const locale = await getLocale();
   const viewer = await getViewer();
-  const { config, error } = readConfigSafe(viewer.dir);
-  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} />;
+  const { config, error } = readConfigSafe(viewer.dir, locale);
+  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} locale={locale} />;
   if (!isValidKey(key)) {
     return (
       <main className="p-6 text-sm text-muted">

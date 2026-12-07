@@ -294,11 +294,12 @@ export function formatDigest(events: AlertEvent[], link?: string): { title: stri
 const TIMEOUT = 15_000;
 
 /** Through the bot's fastest address; when and where it moves on is in `bot-api.ts`. */
-export async function sendTelegram(cfg: { token: string; chat: string; apis: string[] }, text: string): Promise<void> {
-  await callBot(cfg, "sendMessage", { chat_id: cfg.chat, text, disable_web_page_preview: true });
+export async function sendTelegram(cfg: { token: string; chat: string; apis: string[] }, text: string, locale: Locale = "zh"): Promise<void> {
+  await callBot(cfg, "sendMessage", { chat_id: cfg.chat, text, disable_web_page_preview: true }, undefined, locale);
 }
 
-async function sendWebhook(cfg: NonNullable<NotifyConfig["webhook"]>, title: string, text: string, events: AlertEvent[], publicOnly = false): Promise<void> {
+async function sendWebhook(cfg: NonNullable<NotifyConfig["webhook"]>, title: string, text: string, events: AlertEvent[], publicOnly = false, locale: Locale = "zh"): Promise<void> {
+  const en = locale === "en";
   const init: { headers: Record<string, string>; body: string } =
     cfg.format === "json"
       ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ title, text, events }) }
@@ -306,16 +307,20 @@ async function sendWebhook(cfg: NonNullable<NotifyConfig["webhook"]>, title: str
   let res: Response | undefined;
   let status: number;
   try {
-    if (publicOnly) status = await publicPost(cfg.url, init.headers, init.body, AbortSignal.timeout(TIMEOUT));
+    if (publicOnly) status = await publicPost(cfg.url, init.headers, init.body, AbortSignal.timeout(TIMEOUT), locale);
     else {
       res = await fetch(cfg.url, { method: "POST", ...init, signal: AbortSignal.timeout(TIMEOUT) });
       status = res.status;
     }
   } catch (err) {
     // ntfy topics are secrets too, so the URL stays out of the message
-    throw new Error(`webhook 请求失败（${err instanceof Error ? err.name : "error"}）`);
+    const name = err instanceof Error ? err.name : "error";
+    throw new Error(en ? `webhook request failed (${name})` : `webhook 请求失败（${name}）`);
   }
-  if (status < 200 || status >= 300) throw new Error(`webhook ${status}${publicOnly ? "" : `：${(await res!.text().catch(() => "")).slice(0, 200)}`}`);
+  if (status < 200 || status >= 300) {
+    const detail = publicOnly ? "" : `${en ? ": " : "："}${(await res!.text().catch(() => "")).slice(0, 200)}`;
+    throw new Error(`webhook ${status}${detail}`);
+  }
 }
 
 /**
@@ -344,24 +349,25 @@ export function pushPayload(title: string, text: string, events: AlertEvent[]): 
 }
 
 /** Every device at once; ones the push service no longer knows are removed. Fails only when none got it. */
-async function sendPushes(cfg: NonNullable<NotifyConfig["push"]>, payload: PushPayload, publicOnly = false): Promise<void> {
-  const results = await Promise.allSettled(cfg.devices.map((d) => sendPush(d, payload, publicOnly)));
+async function sendPushes(cfg: NonNullable<NotifyConfig["push"]>, payload: PushPayload, publicOnly = false, locale: Locale = "zh"): Promise<void> {
+  const en = locale === "en";
+  const results = await Promise.allSettled(cfg.devices.map((d) => sendPush(d, payload, publicOnly, locale)));
   const gone = cfg.devices.filter((_, i) => results[i].status === "fulfilled" && results[i].value === "gone");
   if (gone.length) removePushDevices(cfg.login, gone.map((d) => pushDeviceId(d.endpoint)));
   if (results.some((r) => r.status === "fulfilled" && r.value === "sent")) return;
   const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : []));
-  if (gone.length) errors.push(`${gone.length} 台设备的订阅已失效，已移除`);
-  throw new Error(errors.join("；"));
+  if (gone.length) errors.push(en ? `${gone.length} device subscription${gone.length === 1 ? "" : "s"} expired and removed` : `${gone.length} 台设备的订阅已失效，已移除`);
+  throw new Error(errors.join(en ? "; " : "；"));
 }
 
 /** Every configured channel in parallel; one failing does not stop the others. */
-export async function deliver(cfg: NotifyConfig, title: string, text: string, events: AlertEvent[] = []): Promise<Delivery> {
+export async function deliver(cfg: NotifyConfig, title: string, text: string, events: AlertEvent[] = [], locale: Locale = "zh"): Promise<Delivery> {
   const jobs: [string, () => Promise<void>][] = [];
   const telegram = cfg.telegram;
   const chat = telegram?.chat;
-  if (telegram && chat) jobs.push(["telegram", () => sendTelegram({ ...telegram, chat }, text)]);
-  if (cfg.webhook) jobs.push(["webhook", () => sendWebhook(cfg.webhook!, title, text, events, cfg.publicOnly)]);
-  if (cfg.push) jobs.push(["push", () => sendPushes(cfg.push!, pushPayload(title, text, events), cfg.publicOnly)]);
+  if (telegram && chat) jobs.push(["telegram", () => sendTelegram({ ...telegram, chat }, text, locale)]);
+  if (cfg.webhook) jobs.push(["webhook", () => sendWebhook(cfg.webhook!, title, text, events, cfg.publicOnly, locale)]);
+  if (cfg.push) jobs.push(["push", () => sendPushes(cfg.push!, pushPayload(title, text, events), cfg.publicOnly, locale)]);
   const results = await Promise.allSettled(jobs.map(([, job]) => job()));
   const out: Delivery = { sent: [], failed: [] };
   results.forEach((r, i) => {

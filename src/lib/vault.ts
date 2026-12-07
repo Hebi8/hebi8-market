@@ -139,30 +139,34 @@ function atomicWrite(file: string, text: string): void {
 /** Parsed configs by file; a user's also depends on the root config it was merged with. */
 const cache = new Map<string, { mtimeMs: number; size: number; root: Config | null; config: Config }>();
 
-function parseYaml(text: string): Document {
+function parseYaml(text: string, locale: Locale = "zh"): Document {
   const doc = parseDocument(text);
   const err = doc.errors[0];
   if (err) {
     const line = err.linePos?.[0]?.line;
-    throw new ConfigError(`hebi8.yaml${line ? ` 第 ${line} 行` : ""}：${err.message.split("\n")[0]}`);
+    throw new ConfigError(
+      locale === "en"
+        ? `hebi8.yaml${line ? ` line ${line}` : ""}: ${err.message.split("\n")[0]}`
+        : `hebi8.yaml${line ? ` 第 ${line} 行` : ""}：${err.message.split("\n")[0]}`,
+    );
   }
   return doc;
 }
 
-const normalizeIn = (raw: unknown, root: Config | null) => (root ? normalizeUserConfig(raw, root) : normalizeConfig(raw));
+const normalizeIn = (raw: unknown, root: Config | null, locale: Locale = "zh") => (root ? normalizeUserConfig(raw, root, locale) : normalizeConfig(raw, locale));
 
-export function readConfig(dir: string): Config {
+export function readConfig(dir: string, locale: Locale = "zh"): Config {
   const file = yamlPath(dir);
   let stat: fs.Stats;
   try {
     stat = fs.statSync(file);
   } catch {
-    throw new ConfigError(`找不到 ${file}`);
+    throw new ConfigError(locale === "en" ? `Cannot find ${file}` : `找不到 ${file}`);
   }
-  const root = isRoot(dir) ? null : readConfig(vaultDir());
+  const root = isRoot(dir) ? null : readConfig(vaultDir(), locale);
   const hit = cache.get(file);
   if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size && hit.root === root) return hit.config;
-  const config = normalizeIn(parseYaml(fs.readFileSync(file, "utf8")).toJS(), root);
+  const config = normalizeIn(parseYaml(fs.readFileSync(file, "utf8"), locale).toJS(), root, locale);
   cache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, root, config });
   return config;
 }
@@ -170,9 +174,9 @@ export function readConfig(dir: string): Config {
 /** When a vault's yaml was last written (ms). */
 export const configMtime = (dir: string) => fs.statSync(yamlPath(dir)).mtimeMs;
 
-export function readConfigSafe(dir: string): { config: Config | null; error: string | null } {
+export function readConfigSafe(dir: string, locale: Locale = "zh"): { config: Config | null; error: string | null } {
   try {
-    return { config: readConfig(dir), error: null };
+    return { config: readConfig(dir, locale), error: null };
   } catch (err) {
     return { config: null, error: err instanceof Error ? err.message : String(err) };
   }

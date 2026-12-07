@@ -192,7 +192,8 @@ function checkKey(key: string, aliases: Record<string, string>, where: string, l
 /** A group's `name` as the yaml has it, trimmed; null for none. */
 export const writtenGroupName = (name: unknown) => text(name);
 
-function parseGroups(raw: unknown, aliases: Record<string, string>): Group[] {
+function parseGroups(raw: unknown, aliases: Record<string, string>, locale: Locale = "zh"): Group[] {
+  const en = locale === "en";
   const seen = new Map<string, string>();
   const names = groupNames(list(raw).map((g) => text(obj(g).name)));
   return list(raw).map((g, gi) => {
@@ -202,14 +203,18 @@ function parseGroups(raw: unknown, aliases: Record<string, string>): Group[] {
       const where = `groups[${gi}].symbols[${si}]`;
       const entry = typeof s === "string" ? { key: s } : obj(s);
       const ref = text(entry.key);
-      if (!ref) throw new ConfigError(`${where}：缺少 key`);
+      if (!ref) throw new ConfigError(en ? `${where}: missing key` : `${where}：缺少 key`);
       const key = resolveKey(ref, aliases);
-      checkKey(key, aliases, where);
+      checkKey(key, aliases, where, locale);
       const benchRef = text(entry.bench);
       const bench = benchRef ? resolveKey(benchRef, aliases) : null;
-      if (bench) checkKey(bench, aliases, `${where}.bench`);
+      if (bench) checkKey(bench, aliases, `${where}.bench`, locale);
       const owner = seen.get(key);
-      if (owner) throw new ConfigError(`${where}：${key} 已经在「${owner}」组里，一个标的只能出现在一个组`);
+      if (owner) {
+        throw new ConfigError(
+          en ? `${where}: ${key} is already in group "${owner}"; each symbol can only appear in one group` : `${where}：${key} 已经在「${owner}」组里，一个标的只能出现在一个组`,
+        );
+      }
       seen.set(key, name);
       return { key, name: text(entry.name), bench, group: name };
     });
@@ -303,11 +308,14 @@ export function parseFibTemplates(raw: unknown): FibTemplate[] {
 /** What GitHub allows in a login: letters, digits and single inner hyphens, at most 39 characters. */
 export const isLogin = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/.test(v);
 
-export function normalizeConfig(raw: unknown): Config {
+export function normalizeConfig(raw: unknown, locale: Locale = "zh"): Config {
+  const en = locale === "en";
   const root = obj(raw);
 
   const owners = root.owner == null ? [] : (Array.isArray(root.owner) ? root.owner : [root.owner]).map((o) => (typeof o === "string" ? o.trim() : o));
-  for (const o of owners) if (!isLogin(o)) throw new ConfigError(`owner：「${String(o)}」不是 GitHub 用户名`);
+  for (const o of owners) {
+    if (!isLogin(o)) throw new ConfigError(en ? `owner: "${String(o)}" is not a valid GitHub username` : `owner：「${String(o)}」不是 GitHub 用户名`);
+  }
 
   const sync = obj(root.sync);
   const at = list(sync.at)
@@ -317,11 +325,11 @@ export function normalizeConfig(raw: unknown): Config {
   try {
     new Intl.DateTimeFormat("en", { timeZone: tz });
   } catch {
-    throw new ConfigError(`sync.tz：无效的时区「${tz}」`);
+    throw new ConfigError(en ? `sync.tz: invalid time zone "${tz}"` : `sync.tz：无效的时区「${tz}」`);
   }
 
   const prices = root.prices ?? "split";
-  if (prices !== "split" && prices !== "total") throw new ConfigError("prices 应为 split 或 total");
+  if (prices !== "split" && prices !== "total") throw new ConfigError(en ? "prices must be split or total" : "prices 应为 split 或 total");
 
   const valid = new Set<string>(CHANGE_PERIODS.map((p) => p.key));
   const periods = list(root.periods)
@@ -330,13 +338,13 @@ export function normalizeConfig(raw: unknown): Config {
     .slice(0, MAX_PERIODS);
 
   const updown = root.updown ?? "green-up";
-  if (updown !== "green-up" && updown !== "red-up") throw new ConfigError("updown 应为 green-up 或 red-up");
+  if (updown !== "green-up" && updown !== "red-up") throw new ConfigError(en ? "updown must be green-up or red-up" : "updown 应为 green-up 或 red-up");
 
   const aliases: Record<string, string> = {};
   for (const [name, value] of Object.entries(obj(root.aliases))) {
     const key = text(value);
     if (!key) continue;
-    if (!isValidKey(key)) throw new ConfigError(`aliases.${name}：无效的 key「${key}」`);
+    if (!isValidKey(key)) throw new ConfigError(en ? `aliases.${name}: invalid key "${key}"` : `aliases.${name}：无效的 key「${key}」`);
     aliases[name] = key;
   }
 
@@ -344,41 +352,59 @@ export function normalizeConfig(raw: unknown): Config {
     const d = obj(raw);
     const id = text(d.id);
     const formula = text(d.formula);
-    if (!id || !formula) throw new ConfigError(`indicators[${i}]：需要 id 和 formula`);
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(id)) throw new ConfigError(`indicators[${i}]：id「${id}」只能用字母、数字、下划线`);
+    if (!id || !formula) throw new ConfigError(en ? `indicators[${i}]: id and formula are required` : `indicators[${i}]：需要 id 和 formula`);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(id)) {
+      throw new ConfigError(en ? `indicators[${i}]: id "${id}" may only contain letters, digits, and underscores` : `indicators[${i}]：id「${id}」只能用字母、数字、下划线`);
+    }
     return [{ id, label: text(d.label) ?? id, pane: d.pane === "main" ? ("main" as const) : ("sub" as const), formula }];
   });
 
   const columns = list(root.columns)
     .slice(0, MAX_COLUMNS)
-    .map((raw, i) => parseColumn(raw, i));
+    .map((raw, i) => parseColumn(raw, i, locale));
   const colIds = new Set<string>();
   for (const c of columns) {
-    if (colIds.has(c.id)) throw new ConfigError(`columns：重复的 id「${c.id}」`);
+    if (colIds.has(c.id)) throw new ConfigError(en ? `columns: duplicate id "${c.id}"` : `columns：重复的 id「${c.id}」`);
     colIds.add(c.id);
   }
 
-  const alerts = list(root.alerts).map((raw, i) => parseAlert(raw, i, aliases));
+  const alerts = list(root.alerts).map((raw, i) => parseAlert(raw, i, aliases, "alerts", locale));
   const taken = new Set(alerts.map((a) => a.id));
   const conditionRules: Record<string, string> = {};
   for (const [i, raw] of list(root.conditions).entries()) {
-    const alert = parseAlert(conditionAsAlert(raw, taken), i, aliases, "conditions");
+    const alert = parseAlert(conditionAsAlert(raw, taken), i, aliases, "conditions", locale);
     alerts.push(alert);
     conditionRules[`cond:${text(obj(raw).id)}`] = alert.id;
   }
   const ids = new Set<string>();
   for (const a of alerts) {
-    if (ids.has(a.id)) throw new ConfigError(`alerts：重复的规则「${a.id.slice(6)}」，同一条件只写一次，或给每条写不同的 id`);
+    if (ids.has(a.id)) {
+      throw new ConfigError(
+        en
+          ? `alerts: duplicate rule "${a.id.slice(6)}"; list each condition once or give each a distinct id`
+          : `alerts：重复的规则「${a.id.slice(6)}」，同一条件只写一次，或给每条写不同的 id`,
+      );
+    }
     ids.add(a.id);
   }
 
   const datasets: Record<string, string> = {};
   for (const [name, value] of Object.entries(obj(root.datasets))) {
     const where = `datasets.${name}`;
-    if (!DATA_ID.test(name)) throw new ConfigError(`${where}：名字只能用字母、数字、点、下划线、横线，并以字母或数字开头`);
+    if (!DATA_ID.test(name)) {
+      throw new ConfigError(
+        en ? `${where}: name must start with a letter or digit and use only letters, digits, dots, underscores, or hyphens` : `${where}：名字只能用字母、数字、点、下划线、横线，并以字母或数字开头`,
+      );
+    }
     const location = text(value);
-    if (!location) throw new ConfigError(`${where}：需要 git 地址或本机目录`);
-    if (!isDatasetLocation(location)) throw new ConfigError(`${where}：「${location}」应为 https:// / ssh:// / git@ / file:// 地址，或以 / ~/ ./ ../ 开头的目录`);
+    if (!location) throw new ConfigError(en ? `${where}: requires a git URL or local directory` : `${where}：需要 git 地址或本机目录`);
+    if (!isDatasetLocation(location)) {
+      throw new ConfigError(
+        en
+          ? `${where}: "${location}" must be an https://, ssh://, git@, or file:// URL, or a directory starting with /, ~/, ./, or ../`
+          : `${where}：「${location}」应为 https:// / ssh:// / git@ / file:// 地址，或以 / ~/ ./ ../ 开头的目录`,
+      );
+    }
     datasets[name] = location;
   }
 
@@ -387,13 +413,13 @@ export function normalizeConfig(raw: unknown): Config {
   for (const k of Object.keys(USAGE_LIMITS) as (keyof UsageLimits)[]) {
     const v = rawUsage[k];
     if (v == null) continue;
-    if (!Number.isInteger(v) || (v as number) < 1) throw new ConfigError(`usage.${k}：应为正整数`);
+    if (!Number.isInteger(v) || (v as number) < 1) throw new ConfigError(en ? `usage.${k}: must be a positive integer` : `usage.${k}：应为正整数`);
     usage[k] = v as number;
   }
 
   const chart = obj(root.chart);
   const style = chart.style ?? DEFAULT_CHART.style;
-  if (typeof style !== "string" || !(style in CHART_STYLES)) throw new ConfigError(`chart.style：未知样式「${String(style)}」`);
+  if (typeof style !== "string" || !(style in CHART_STYLES)) throw new ConfigError(en ? `chart.style: unknown style "${String(style)}"` : `chart.style：未知样式「${String(style)}」`);
 
   return {
     owners: owners as string[],
@@ -403,7 +429,7 @@ export function normalizeConfig(raw: unknown): Config {
     periods: periods.length ? periods : DEFAULT_PERIODS,
     updown,
     aliases,
-    groups: parseGroups(root.groups, aliases),
+    groups: parseGroups(root.groups, aliases, locale),
     indicators,
     columns,
     alerts,
@@ -428,11 +454,11 @@ export function normalizeConfig(raw: unknown): Config {
 export const INSTANCE_KEYS = ["owner", "sync", "datasets", "usage"] as const;
 
 /** A user's yaml on a shared instance: the instance settings come from the root vault's config. */
-export function normalizeUserConfig(raw: unknown, root: Config): Config {
+export function normalizeUserConfig(raw: unknown, root: Config, locale: Locale = "zh"): Config {
   const own = { ...obj(raw) };
   const ignored = INSTANCE_KEYS.filter((k) => k in own);
   for (const k of INSTANCE_KEYS) delete own[k];
-  return { ...normalizeConfig(own), owners: root.owners, owner: root.owner, sync: root.sync, datasets: root.datasets, usage: root.usage, ignored };
+  return { ...normalizeConfig(own, locale), owners: root.owners, owner: root.owner, sync: root.sync, datasets: root.datasets, usage: root.usage, ignored };
 }
 
 /** The alias a key is written with, if any. */

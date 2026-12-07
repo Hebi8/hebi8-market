@@ -15,6 +15,8 @@ export interface RowMenuProps {
   yamlName: string | null;
   group: string;
   groups: string[];
+  /** Raw benchmark reference (alias or full key); edited directly so localized display names are never submitted. */
+  benchRef: string | null;
   benchLabel: string | null;
   onOpen: () => void;
   onMove: (group: string) => void;
@@ -29,7 +31,7 @@ export interface RowMenuProps {
 type View = "root" | "move" | "rename" | "bench" | "newGroup";
 
 /** The「⋯」menu of an overview row; also opened by right-clicking the row, at the pointer. */
-export function RowMenu({ at, readOnly, onLogin, name, yamlName, group, groups, benchLabel, onOpen, onMove, onRename, onBench, onRemove, onAddAlert, onClose }: RowMenuProps) {
+export function RowMenu({ at, readOnly, onLogin, name, yamlName, group, groups, benchRef, benchLabel, onOpen, onMove, onRename, onBench, onRemove, onAddAlert, onClose }: RowMenuProps) {
   const locale = useLocale();
   const en = locale === "en";
   const ref = useRef<HTMLDivElement>(null);
@@ -96,7 +98,7 @@ export function RowMenu({ at, readOnly, onLogin, name, yamlName, group, groups, 
           {item(
             benchLabel ? (en ? `Set benchmark (${benchLabel})…` : `设基准（${benchLabel}）…`) : en ? "Set benchmark…" : "设基准…",
             () => {
-              setText(benchLabel ?? "");
+              setText(benchRef ?? "");
               setView("bench");
             },
           )}
@@ -127,7 +129,16 @@ export function RowMenu({ at, readOnly, onLogin, name, yamlName, group, groups, 
           if (v === (yamlName ?? "").trim()) onClose();
           else onRename(v);
         })}
-      {view === "bench" && form(en ? "Benchmark: alias or key" : "基准：别名或 key", "SPY / yahoo:^HSI", (v) => onBench(v || null), en ? "Leave blank to clear" : "留空则清除基准")}
+      {view === "bench" &&
+        form(
+          en ? "Benchmark: alias or key" : "基准：别名或 key",
+          "SPY / yahoo:^HSI",
+          (v) => {
+            if (v === (benchRef ?? "").trim()) onClose();
+            else onBench(v || null);
+          },
+          en ? "Leave blank to clear" : "留空则清除基准",
+        )}
     </div>
   );
 }

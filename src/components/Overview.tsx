@@ -35,6 +35,8 @@ export interface OverviewRow {
   source: Source | "expr";
   currency: string | null;
   bench: string | null;
+  /** Raw benchmark reference (alias or full key) edited in the row menu */
+  benchRef: string | null;
   benchLabel: string | null;
   /** From today's bar built from the quote when `quote` is set */
   stats: Stats | null;
@@ -320,6 +322,7 @@ export function Overview({ data }: { data: OverviewData }) {
         yamlName={row.yamlName}
         group={group}
         groups={groupNames}
+        benchRef={row.benchRef}
         benchLabel={row.benchLabel}
         onOpen={() => router.push(chartHref(row.key))}
         onMove={(target) => {

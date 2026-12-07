@@ -36,8 +36,8 @@ export default async function SettingsPage() {
   const locale = await getLocale();
   const en = locale === "en";
   const viewer = await getViewer();
-  const { config, error } = readConfigSafe(viewer.dir);
-  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} />;
+  const { config, error } = readConfigSafe(viewer.dir, locale);
+  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} locale={locale} />;
 
   const symbols = listSymbols();
   const exported = exportTvList(

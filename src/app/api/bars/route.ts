@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const locale = localeFromRequest(request);
   // names, benchmarks and synthetic aliases come from the viewer's own yaml
-  const { config, error } = readConfigSafe(resolveViewer(request.cookies.get(SESSION_COOKIE)?.value).dir);
+  const { config, error } = readConfigSafe(resolveViewer(request.cookies.get(SESSION_COOKIE)?.value).dir, locale);
   if (!config) return NextResponse.json({ error }, { status: 500 });
   const query = chartQuery(request.nextUrl.searchParams, config);
   if (!query) return NextResponse.json({ error: "need ?key=<source:ticker>&tf=D|3D|W|M|Q|Y&prices=split|total" }, { status: 400 });
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   // today's bar from the latest quote, as the status strip and the alerts see it
   let chart: ChartData;
   try {
-    chart = loadChart(key, tf, prices, withKeys, config, liveReader());
+    chart = loadChart(key, tf, prices, withKeys, config, liveReader(), locale);
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 400 });
   }

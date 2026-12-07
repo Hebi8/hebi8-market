@@ -9,10 +9,11 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   const caller = notifyCaller(request);
   if (caller instanceof NextResponse) return caller;
+  const locale = localeFromRequest(request);
   const { config } = channelsFor(caller.vault, caller.owner);
   if (channelNames(config).length === 0) {
-    return NextResponse.json({ error: localeFromRequest(request) === "en" ? "No notification channels configured yet" : "还没有可用的通知通道" }, { status: 409 });
+    return NextResponse.json({ error: locale === "en" ? "No notification channels configured yet" : "还没有可用的通知通道" }, { status: 409 });
   }
   const { title, text } = testDigest(config.link);
-  return NextResponse.json(await deliver(config, title, text));
+  return NextResponse.json(await deliver(config, title, text, [], locale));
 }

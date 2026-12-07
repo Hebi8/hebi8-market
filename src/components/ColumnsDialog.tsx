@@ -278,7 +278,7 @@ function ColumnEditor({
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const compiled = useMemo(() => (formula.trim() ? compileFormula(formula, { aliases }) : null), [formula, aliases]);
+  const compiled = useMemo(() => (formula.trim() ? compileFormula(formula, { aliases }, locale) : null), [formula, aliases, locale]);
   const valid = compiled !== null && compiled.error === null && label.trim() !== "";
 
   const run = async (fn: () => Promise<string | null>) => {

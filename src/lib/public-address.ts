@@ -58,21 +58,22 @@ export async function requirePublicUrl(value: string, where: string, locale: Loc
   await publicAddresses(hostname(new URL(value)), where, locale);
 }
 
-const publicLookup: LookupFunction = (host, options, callback) => {
-  publicAddresses(host, "通知地址").then(
-    (addresses) => options.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family),
+const makePublicLookup = (where: string, locale: Locale): LookupFunction => (host, options, callback) => {
+  publicAddresses(host, where, locale).then(
+    (addresses) => (options.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family)),
     (error) => callback(error, "", 0),
   );
 };
 
 /** A fresh connection using only checked addresses; redirects and response bodies are not consumed. */
-export async function publicPost(value: string, headers: http.OutgoingHttpHeaders, body: string | Uint8Array, signal: AbortSignal): Promise<number> {
+export async function publicPost(value: string, headers: http.OutgoingHttpHeaders, body: string | Uint8Array, signal: AbortSignal, locale: Locale = "zh"): Promise<number> {
   const url = new URL(value);
   const host = hostname(url);
+  const where = locale === "en" ? "Notification URL" : "通知地址";
   // Node skips lookup for IP literals.
-  if (isIP(host)) await publicAddresses(host, "通知地址");
+  if (isIP(host)) await publicAddresses(host, where, locale);
   return new Promise((resolve, reject) => {
-    const req = (url.protocol === "https:" ? https : http).request(url, { method: "POST", headers, signal, lookup: publicLookup, agent: false }, (res) => {
+    const req = (url.protocol === "https:" ? https : http).request(url, { method: "POST", headers, signal, lookup: makePublicLookup(where, locale), agent: false }, (res) => {
       resolve(res.statusCode!);
       res.destroy();
     });

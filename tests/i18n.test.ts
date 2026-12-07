@@ -8,26 +8,30 @@ import { fibPresetLabel } from "@/components/fib";
 import { measureLines } from "@/components/measure";
 import { INDICATORS, indicatorHint, indicatorLabel } from "@/indicators/catalog";
 import { compile, functionHint, seriesVars } from "@/indicators/formula";
-import { describeError, formulaExamples } from "@/indicators/formula-indicators";
+import { compileFormula, describeError, formulaExamples } from "@/indicators/formula-indicators";
 import { alertCheckLabel, alertCondLabel, alertWatchlistLabel, describeCondition, parseCondition } from "@/lib/alert-conds";
 import { alertScope } from "@/lib/alert-view";
-import { chartStyleLabel, checkNote, describeAlert, normalizeConfig, parseAlert, parseColumn, usageLimitLabel } from "@/lib/config";
+import { loadChart, loadDaily } from "@/lib/bars";
+import { BotApiError, callAt } from "@/lib/bot-api";
+import { aliasOf, chartStyleLabel, checkNote, describeAlert, normalizeConfig, parseAlert, parseColumn, resolveKey, usageLimitLabel } from "@/lib/config";
 import { feedbackTypeLabel, parseFeedbackInput } from "@/lib/feedback";
 import { fmtAgo, sessionLabel } from "@/lib/format";
 import { describeFailure } from "@/lib/github";
 import { displayGroupName, groupChoiceLabel, parseLocale, resolveLocale } from "@/lib/i18n";
 import { ASSETS, ISSUERS, profileLinks } from "@/lib/links";
 import { benchLabel, nameOf } from "@/lib/names";
+import { deliver } from "@/lib/notify";
 import { addSymbol } from "@/lib/ops";
 import { periodLabel } from "@/lib/periods";
 import { fmtHours } from "@/lib/profile";
+import { sendPush } from "@/lib/push";
 import { analyzeExpression, isCJK, kindLabel, localSearch, rankExternal, typeLabel, type SearchContext } from "@/lib/search";
-import { sourceLabel, tfLabel, tfName } from "@/lib/symbols";
+import { chartTitle, sourceLabel, tfLabel, tfName } from "@/lib/symbols";
 import { parseSynth } from "@/lib/synth";
 import { convertDrawing, parseTvSources } from "@/lib/tv-drawings";
 import { exportTvList } from "@/lib/tv-import";
-import { statusText } from "@/lib/use-autosave";
-import { JOURNAL_TEMPLATE, journalTemplate, readConfig } from "@/lib/vault";
+import { shouldSyncInitial, statusText } from "@/lib/use-autosave";
+import { JOURNAL_TEMPLATE, journalTemplate, readConfig, readConfigSafe } from "@/lib/vault";
 import { requireWriter, type Viewer } from "@/lib/viewer";
 import { opError } from "@/lib/watchlist";
 import { displayName, isWellKnownTerm, wellKnownName } from "@/lib/wellknown";
@@ -453,5 +457,193 @@ describe("chart, indicator, formula, and page helper localization", () => {
 
     expect(describeFailure(401, { locale: "en" })).toContain("session expired");
     expect(describeFailure(401)).toContain("登录已过期");
+  });
+});
+
+describe("review regression coverage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps raw benchmark reference distinct from localized benchLabel even with colliding alias", () => {
+    const cfg = normalizeConfig({
+      aliases: { Apple: "yahoo:MSFT", SPY: "yahoo:SPY" },
+      groups: [{ name: "美股", symbols: [{ key: "yahoo:NVDA", bench: "yahoo:AAPL" }, { key: "yahoo:META", bench: "SPY" }] }],
+    });
+    const nvda = cfg.groups[0].symbols[0];
+    const meta = cfg.groups[0].symbols[1];
+    expect(benchLabel(cfg, nvda.bench!, null, "en")).toBe("Apple");
+    const nvdaBenchRef = aliasOf(cfg.aliases, nvda.bench!) ?? nvda.bench!;
+    expect(nvdaBenchRef).toBe("yahoo:AAPL");
+    expect(resolveKey(nvdaBenchRef, cfg.aliases)).toBe("yahoo:AAPL");
+    const metaBenchRef = aliasOf(cfg.aliases, meta.bench!) ?? meta.bench!;
+    expect(metaBenchRef).toBe("SPY");
+    expect(resolveKey(metaBenchRef, cfg.aliases)).toBe("yahoo:SPY");
+  });
+
+  it("localizes compileFormula diagnostics and multi-line default output names", () => {
+    const badEn = compileFormula("sma(close, 0)", { aliases: {} }, "en");
+    expect(badEn.error).toContain("n must be a positive integer (char 1)");
+    expect(isCJK(badEn.error!)).toBe(false);
+    const badZh = compileFormula("sma(close, 0)", { aliases: {} });
+    expect(badZh.error).toContain("n 必须是正整数（第 1 个字符）");
+
+    const singleEn = compileFormula("sma(close, 10)", { aliases: {} }, "en");
+    expect(singleEn.error).toBeNull();
+    expect(singleEn.program?.outputs).toEqual(["Value"]);
+    const singleZh = compileFormula("sma(close, 10)", { aliases: {} });
+    expect(singleZh.program?.outputs).toEqual(["值"]);
+
+    const multiEn = compileFormula("sma(close, 10)\nsma(close, 20)", { aliases: {} }, "en");
+    expect(multiEn.error).toBeNull();
+    expect(multiEn.program?.outputs).toEqual(["L1", "L2"]);
+  });
+
+  it("only syncs an updated autosave starter template when file is unsaved, untouched, and draft-free", () => {
+    const clean = { savedAt: null, persisted: false, status: { state: "saved" as const, at: null }, text: "tpl", saved: "tpl", hasDraft: false };
+    expect(shouldSyncInitial(clean)).toBe(true);
+    expect(shouldSyncInitial({ ...clean, savedAt: 1700000000000 })).toBe(false);
+    expect(shouldSyncInitial({ ...clean, persisted: true })).toBe(false);
+    expect(shouldSyncInitial({ ...clean, status: { state: "dirty" } })).toBe(false);
+    expect(shouldSyncInitial({ ...clean, status: { state: "saving" } })).toBe(false);
+    expect(shouldSyncInitial({ ...clean, status: { state: "error", message: "boom" } })).toBe(false);
+    expect(shouldSyncInitial({ ...clean, text: "tpl edited" })).toBe(false);
+    expect(shouldSyncInitial({ ...clean, hasDraft: true })).toBe(false);
+  });
+
+  it("localizes synthetic parse errors in loadDaily and loadChart and chartTitle", () => {
+    const cfg = normalizeConfig({ aliases: { SPY: "yahoo:SPY" }, groups: [] });
+    expect(() => loadDaily("=UNKNOWN/2", "split", cfg, () => [], "en")).toThrow('Unknown alias "UNKNOWN"');
+    expect(() => loadDaily("=UNKNOWN/2", "split", cfg, () => [])).toThrow("未知别名「UNKNOWN」");
+    expect(() => loadChart("=SPY/", "W", "split", [], cfg, () => [], "en")).toThrow("Incomplete expression");
+    expect(chartTitle("NVIDIA", "NVDA", "W", "en")).toBe("NVIDIA NVDA · Weekly");
+    expect(chartTitle("英伟达", "NVDA", "W", "zh")).toBe("英伟达 NVDA · 周线");
+  });
+
+  it("localizes config validation errors in readConfigSafe without caching errors or polluting config cache", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hebi8-i18n-cfg-"));
+    const prevVault = process.env.HEBI8_VAULT;
+    process.env.HEBI8_VAULT = dir;
+    try {
+      fs.writeFileSync(path.join(dir, "hebi8.yaml"), "columns:\n  - { label: Test, formula: close, tf: X }\n");
+      const zhRes = readConfigSafe(dir, "zh");
+      const enRes = readConfigSafe(dir, "en");
+      expect(zhRes.config).toBeNull();
+      expect(zhRes.error).toContain("无效的周期");
+      expect(enRes.config).toBeNull();
+      expect(enRes.error).toContain('invalid timeframe "X"');
+
+      fs.writeFileSync(path.join(dir, "hebi8.yaml"), "groups:\n  - { name: 美股, symbols: [yahoo:NVDA] }\n");
+      const okZh = readConfigSafe(dir, "zh");
+      const okEn = readConfigSafe(dir, "en");
+      expect(okZh.config).not.toBeNull();
+      expect(okEn.config).toBe(okZh.config);
+    } finally {
+      if (prevVault === undefined) delete process.env.HEBI8_VAULT;
+      else process.env.HEBI8_VAULT = prevVault;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("localizes interactive bot-api, webhook, and push errors in en while keeping zh defaults", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: false, description: "Unauthorized" }), { status: 401 })));
+    await expect(callAt("https://api.telegram.org", "123:abc", "getMe", {}, 5000, undefined, "en")).rejects.toThrow("Telegram getMe 401: Unauthorized");
+    try {
+      await callAt("https://api.telegram.org", "123:abc", "getMe", {}, 5000);
+    } catch (err) {
+      expect(err).toBeInstanceOf(BotApiError);
+      expect((err as BotApiError).message).toBe("Telegram getMe 401：Unauthorized");
+      expect((err as BotApiError).format("en")).toBe("Telegram getMe 401: Unauthorized");
+    }
+
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network down"); }));
+    const resEn = await deliver({ webhook: { url: "https://example.test/hook", format: "text" }, publicOnly: false }, "t", "body", [], "en");
+    expect(resEn.failed[0]?.error).toBe("webhook request failed (TypeError)");
+    const resZh = await deliver({ webhook: { url: "https://example.test/hook", format: "text" }, publicOnly: false }, "t", "body");
+    expect(resZh.failed[0]?.error).toBe("webhook 请求失败（TypeError）");
+
+    const device = { endpoint: "http://example.test/push", keys: { p256dh: "a", auth: "b" }, label: "x", added: 1 };
+    await expect(sendPush(device, { title: "t", body: "b", url: "/" }, true, "en")).rejects.toThrow("Push endpoint must use https");
+    await expect(sendPush(device, { title: "t", body: "b", url: "/" }, true)).rejects.toThrow("推送地址只支持 https");
+  });
+
+  it("serves localized offline fallback page from public/sw.js based on cookie or navigator.languages", async () => {
+    const swCode = fs.readFileSync(path.resolve("public/sw.js"), "utf8");
+    const runOffline = async (opts: { cookie?: string; languages?: string[] }) => {
+      const listeners = new Map<string, (e: unknown) => void>();
+      const fakeSelf = {
+        addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
+        skipWaiting: () => undefined,
+        clients: { claim: () => undefined },
+        cookieStore: opts.cookie ? { get: async (name: string) => (name === "hebi8m_locale" ? { value: opts.cookie } : null) } : undefined,
+        navigator: { languages: opts.languages ?? [] },
+      };
+      const fakeFetch = () => Promise.reject(new Error("offline"));
+      new Function("self", "fetch", "Response", swCode)(fakeSelf, fakeFetch, Response);
+      let pending: Promise<Response> | null = null;
+      listeners.get("fetch")!({
+        request: { mode: "navigate" },
+        respondWith: (p: Promise<Response>) => {
+          pending = p;
+        },
+      });
+      const res = await pending!;
+      return { status: res.status, html: await res.text() };
+    };
+
+    const enByCookie = await runOffline({ cookie: "en", languages: ["zh-CN"] });
+    expect(enByCookie.status).toBe(503);
+    expect(enByCookie.html).toContain('<html lang="en"');
+    expect(enByCookie.html).toContain("Cannot reach server");
+    expect(enByCookie.html).toContain(">Retry</button>");
+
+    const zhByCookie = await runOffline({ cookie: "zh", languages: ["en-US"] });
+    expect(zhByCookie.html).toContain('<html lang="zh-CN"');
+    expect(zhByCookie.html).toContain("连不上服务器");
+
+    const enByNav = await runOffline({ languages: ["en-US", "zh-CN"] });
+    expect(enByNav.html).toContain("Cannot reach server");
+
+    const zhOverFr = await runOffline({ languages: ["fr-FR", "zh-CN"] });
+    expect(zhOverFr.html).toContain("连不上服务器");
+
+    const enFallback = await runOffline({ languages: ["fr-FR", "ja-JP"] });
+    expect(enFallback.html).toContain("Cannot reach server");
+
+    const zhDefault = await runOffline({ languages: [] });
+    expect(zhDefault.html).toContain("连不上服务器");
+
+    // Execute the generated inline script against a lightweight mock DOM to verify cookie regex escaping & language parity.
+    const execInlineScript = (html: string, cookie: string, languages: string[]) => {
+      const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
+      const initL = /data-l="(zh|en)"/.exec(html)![1];
+      const initLang = /<html lang="([^"]+)"/.exec(html)![1];
+      const h1 = { textContent: /<h1>([^<]+)<\/h1>/.exec(html)![1] };
+      const p = { textContent: /<p>([^<]+)<\/p>/.exec(html)![1] };
+      const button = { textContent: /<button[^>]*>([^<]+)<\/button>/.exec(html)![1] };
+      const fakeDoc = {
+        cookie,
+        title: /<title>([^<]+)<\/title>/.exec(html)![1],
+        documentElement: { lang: initLang, dataset: { l: initL } },
+        querySelector: (sel: string) => ({ h1, p, button }[sel] ?? null),
+      };
+      new Function("document", "navigator", script)(fakeDoc, { languages, language: languages[0] ?? "" });
+      return { lang: fakeDoc.documentElement.lang, l: fakeDoc.documentElement.dataset.l, title: fakeDoc.title, h1: h1.textContent, button: button.textContent };
+    };
+
+    // Cookie after another cookie ("other=1; hebi8m_locale=en") must keep English even when browser prefers zh-CN
+    const keptEn = execInlineScript(enByCookie.html, "other=1; hebi8m_locale=en", ["zh-CN"]);
+    expect(keptEn).toMatchObject({ lang: "en", l: "en", button: "Retry" });
+
+    // Older browser without cookieStore: zh HTML flips to English when cookie has a preceding entry
+    const flippedToEn = execInlineScript(zhDefault.html, "theme=dark; hebi8m_locale=en", ["zh-CN"]);
+    expect(flippedToEn).toMatchObject({ lang: "en", l: "en", button: "Retry" });
+
+    // Inline script matches resolveLocale for ["fr-FR", "zh-CN"] -> zh and ["fr-FR", "ja-JP"] -> en
+    const frZhInline = execInlineScript(enByCookie.html, "", ["fr-FR", "zh-CN"]);
+    expect(frZhInline).toMatchObject({ lang: "zh-CN", l: "zh", button: "重试" });
+    const frJaInline = execInlineScript(zhDefault.html, "", ["fr-FR", "ja-JP"]);
+    expect(frJaInline).toMatchObject({ lang: "en", l: "en", button: "Retry" });
   });
 });

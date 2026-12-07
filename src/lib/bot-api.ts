@@ -16,6 +16,8 @@
  * same on every address and come back as they are.
  */
 
+import type { Locale } from "./i18n";
+
 export interface Bot {
   token: string;
   /** In the configured order, at least one */
@@ -55,11 +57,14 @@ function notConnected(err: unknown): boolean {
 
 /** `answer`: the server replied with an error; `unsent`: it certainly got nothing; `unknown`: it may have got the request */
 export class BotApiError extends Error {
+  readonly format: (locale: Locale) => string;
   constructor(
     message: string,
     readonly kind: "answer" | "unsent" | "unknown",
+    format?: (locale: Locale) => string,
   ) {
     super(message);
+    this.format = format ?? (() => message);
   }
 }
 
@@ -72,7 +77,15 @@ const g = globalThis as unknown as { hebi8BotApi?: Map<string, Route> };
 const routes: Map<string, Route> = (g.hebi8BotApi ??= new Map());
 
 /** One request to one address. */
-export async function callAt<T>(api: string, token: string, method: string, body: Record<string, unknown>, timeoutMs = TIMEOUT_MS, stop?: AbortSignal): Promise<T> {
+export async function callAt<T>(
+  api: string,
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+  timeoutMs = TIMEOUT_MS,
+  stop?: AbortSignal,
+  locale: Locale = "zh",
+): Promise<T> {
   let res: Response;
   try {
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -83,19 +96,27 @@ export async function callAt<T>(api: string, token: string, method: string, body
       signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
     });
   } catch (err) {
-    throw new BotApiError(`Telegram ${method} 请求失败（${errorName(err)}）`, notConnected(err) ? "unsent" : "unknown");
+    const code = errorName(err);
+    const fmt = (loc: Locale) => (loc === "en" ? `Telegram ${method} request failed (${code})` : `Telegram ${method} 请求失败（${code}）`);
+    throw new BotApiError(fmt(locale), notConnected(err) ? "unsent" : "unknown", fmt);
   }
   let text: string;
   try {
     text = await res.text();
   } catch (err) {
-    throw new BotApiError(`Telegram ${method} ${res.status} 回应没收完（${errorName(err)}）`, "unknown");
+    const code = errorName(err);
+    const fmt = (loc: Locale) => (loc === "en" ? `Telegram ${method} ${res.status} incomplete response (${code})` : `Telegram ${method} ${res.status} 回应没收完（${code}）`);
+    throw new BotApiError(fmt(locale), "unknown", fmt);
   }
   let json: { ok?: boolean; result?: T; description?: string } | null = null;
   try {
     json = JSON.parse(text);
   } catch {}
-  if (!res.ok || !json?.ok) throw new BotApiError(`Telegram ${method} ${res.status}${json?.description ? `：${json.description}` : ""}`, res.status >= 500 ? "unknown" : "answer");
+  if (!res.ok || !json?.ok) {
+    const desc = json?.description;
+    const fmt = (loc: Locale) => (loc === "en" ? `Telegram ${method} ${res.status}${desc ? `: ${desc}` : ""}` : `Telegram ${method} ${res.status}${desc ? `：${desc}` : ""}`);
+    throw new BotApiError(fmt(locale), res.status >= 500 ? "unknown" : "answer", fmt);
+  }
   return json.result as T;
 }
 
@@ -110,11 +131,11 @@ export function routeOrder(apis: string[]): string[] {
 }
 
 /** A call through the bot's addresses, moving on only by the rules above. */
-export async function callBot<T>(bot: Bot, method: string, body: Record<string, unknown>, timeoutMs = TIMEOUT_MS): Promise<T> {
+export async function callBot<T>(bot: Bot, method: string, body: Record<string, unknown>, timeoutMs = TIMEOUT_MS, locale: Locale = "zh"): Promise<T> {
   const errors: string[] = [];
   for (const api of routeOrder(bot.apis)) {
     try {
-      return await callAt<T>(api, bot.token, method, body, timeoutMs);
+      return await callAt<T>(api, bot.token, method, body, timeoutMs, undefined, locale);
     } catch (err) {
       if (!(err instanceof BotApiError) || err.kind === "answer") throw err;
       routes.set(api, { ok: false, ms: 0 });
@@ -122,7 +143,7 @@ export async function callBot<T>(bot: Bot, method: string, body: Record<string, 
       if (err.kind === "unknown" && !READ_ONLY.has(method)) break;
     }
   }
-  throw new Error(errors.join("；"));
+  throw new Error(errors.join(locale === "en" ? "; " : "；"));
 }
 
 /** getMe on every address at once with a short timeout; any answer but a success counts as down. */

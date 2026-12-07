@@ -25,8 +25,8 @@ export default async function ReviewPage() {
   const locale = await getLocale();
   const en = locale === "en";
   const viewer = await getViewer();
-  const { config, error } = readConfigSafe(viewer.dir);
-  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} />;
+  const { config, error } = readConfigSafe(viewer.dir, locale);
+  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} locale={locale} />;
   // the owner's journal and notes are theirs; a visitor is asked to log in
   if (!viewer.canWrite) {
     return (

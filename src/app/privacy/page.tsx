@@ -55,6 +55,7 @@ export default async function PrivacyPage() {
             <li>The date, and whether the request arrived via the public tunnel or the operator&apos;s private network.</li>
             <li>The request type (page, prefetch, action, or API) and matched route. Unknown paths are bucketed as &quot;other&quot;, and unknown chart symbols are bucketed under the generic chart route.</li>
             <li>A visitor identifier: the first 16 hex characters of a salted hash of your IP address. Raw IP addresses are never stored, and the salt stays on the server.</li>
+            <li>The timestamp of each visitor&apos;s most recent request on that day (to the second).</li>
             <li>Your GitHub username, if you are signed in.</li>
           </ul>
           <p>Statistics are deleted automatically after {KEEP_DAYS} days. Only the operator can view them, and they are never sold or shared with third parties.</p>
@@ -175,6 +176,7 @@ export default async function PrivacyPage() {
           <li>日期，以及请求来自公网还是运营者的内网。</li>
           <li>请求类型（页面、预取、操作、接口）和所属页面。不存在的路径一律记为「其他」，本站没有的品种代码记为通用图表页。</li>
           <li>访客标识：你的 IP 地址经过加盐哈希后的前 16 位。原始 IP 不保存，盐只在服务器上。</li>
+          <li>每位访客当天最近一次请求的时间（精确到秒）。</li>
           <li>如果你已登录，还有你的 GitHub 用户名。</li>
         </ul>
         <p>统计保留 {KEEP_DAYS} 天后自动删除，只有运营者能看到，不会出售或提供给其他人。</p>
