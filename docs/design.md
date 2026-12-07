@@ -126,7 +126,7 @@ chart:                         # 全局图表偏好（UI 改动会写回这里�
 
 - 标的引用（groups、bench、公式里的 `close(X)`、合成表达式、对比列表）一律先查 `aliases`，查不到就当完整 key `source:ticker`。
 - `key` 格式：`yahoo:AAPL`、`yahoo:0700.HK`、`yahoo:^GSPC`、`binance:BTCUSDT`、`tv:TVC:US10Y`、`tv:FX_IDC:USDCNH`、`data:gpu/4090-xianyu`，或 `=表达式`。`data:` 的 key 区分大小写，在合成表达式和 `close(...)` 里要用别名或带引号（§3.3）。
-- 一个标的只出现在一个组里；`groups` 只有一份，就是唯一的自选列表，组是列表里的分区（TV 的 section）。显示名：`name` > 内置字典（`src/lib/wellknown.ts`）的中文名 > 数据源返回的名字。
+- 一个标的只出现在一个组里；`groups` 只有一份，就是唯一的自选列表，组是列表里的分区（TV 的 section）。显示名：中文下为 `name` > 内置字典（`src/lib/wellknown.ts`）的中文名 > 数据源返回的名字；英文下若未写 `name` 或所写 `name` 等于内置字典中文名，则展示内置字典英文名 > 数据源英文名（只影响界面展示，不改写 yaml）。
 - yaml 由 UI 写回时必须保留注释和顺序：用 `yaml` 包的 `parseDocument` 修改后 `toString()`，原子写入（写临时文件再 rename）。所有改动都经 `updateConfig(dir, (doc, current) => …)`：回调拿到的 `current` 和 `doc` 来自同一次读取，「是不是已经在自选里」「别名指向谁」这类检查都按它做。加自选、改基准、TV 导入这些要先等拉数据的写，等完再在回调里按当时的 yaml 检查，所以同时加同一个标的只会加一次（另一次报「已经在 X 组里」），等待期间别人写进的别名也不会被盖掉；一次保存只写一次盘。
 - yaml 解析失败时页面显示错误（含行号），服务不崩。
 - **旧的 `conditions`**（`{ id, label, formula, tf, notify }`，以前的示例配置给每个人都预置了一组）照样能读，读成对全部自选的警报：`formula` 当 `when`，`tf` 缺省 W，`label` 缺省是 id，没标 `notify: true` 的读成 `notify: false`。id 沿用原来的；`alerts` 里已经有同名 id 时改成 `cond-<id>`（现有警报的 id 不变）；不是字母数字下划线横线的 id 去掉，改用哈希。
@@ -1135,6 +1135,13 @@ fork：建自己的公开 App（同样的权限、开 Device Flow、装在自己
 - 版本号只有 `package.json` 一处（`next.config.ts` 把它内联成 `APP_INFO.version`）。`/changelog`（RSC，`force-dynamic`）读运行目录里的 `CHANGELOG.md`，去掉它自己的 `# ` 标题，用 `marked` 渲染进 `.md` 样式，页头写当前版本。写法和发版流程见 [maintainers.md](maintainers.md#分支与发版)。
 - 页头「设置」后面是「更新」（`ChangelogLink`）。浏览器在 localStorage 的 `hebi8m:changelog-seen` 记着看过的版本：没有记录（第一次来）时直接记成当前版本，不亮；打开 `/changelog` 记成当前版本；当前版本的 major.minor 比记录的新时，「更新」右上角亮一个 6px 的强调色圆点（TradingView 菜单里「新功能」那样），patch 版本（热补丁）不亮。不写服务器、不进 vault。
 - 设置页底部写「hebi8/market v版本 · 更新记录」；MCP 的 `serverInfo.version` 和 `/usage` 也是这个版本号。
+
+### 5.11 界面多语言（中 / 英双语）
+
+- **范围与实现**：仅支持 `"zh" | "en"` 窄联合类型与轻量 TypeScript 词典模块（`src/lib/i18n.ts`、`src/lib/i18n-server.ts`），不引入第三方 i18n 框架。页面路由（`/`、`/chart/[key]`、`/review`、`/settings`、`/usage`、`/claim`、`/privacy`、`/changelog`）和 `vault/` 磁盘格式完全不变。
+- **语言解析与切换**：服务端优先读取 `hebi8m_locale` Cookie，其次按 `Accept-Language` 权重解析（缺省或无法识别回落 `zh`，非中文语言回落 `en`）。页头右侧提供 `中文 / EN` 切换器，写入 `hebi8m_locale` Cookie（1 年、`SameSite=Lax`）并调用 `router.refresh()` 刷新界面；不新增 `/api/*` 路由。
+- **数据保护**：英文界面展示的内置分组名与内置品种英文名只用于渲染，不写回 `hebi8.yaml`；搜索加入内置品种不传翻译后的英文名，改名弹窗仅编辑原始 `yamlName` 且未改动时不写盘；复盘新建页按当前语言选中文或英文模板，已写入的笔记与复盘内容原样保留。
+- **函数兼容与边界**：底层展示纯函数、校验器、公式编译器与 `ops.ts` 均提供可选 `locale: Locale = "zh"` 参数，保证既有单测与 MCP 接口默认行为不变。仅翻译 Web 交互界面（含 `/privacy`、`/usage`、`/claim`、Server Actions 与界面调用的接口报错）；外部通知推送（Telegram / Web Push / Webhook）、分享卡片（`opengraph-image.tsx` 与 `openGraph` 元数据）、`CHANGELOG.md` 正文与 MCP 工具输出保持不变。英文界面下「商品详情」直接显示原始英文简介并隐藏「翻译为中文」按钮。
 ---
 
 ## 6. 接口

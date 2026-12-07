@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { displayGroupName } from "@/lib/i18n";
+import { groupChoiceLabel } from "@/lib/i18n";
 import { useLocale } from "./UiProvider";
 import { useMenu, type MenuAnchor } from "./use-menu";
 
@@ -11,6 +11,8 @@ export interface RowMenuProps {
   readOnly: boolean;
   onLogin: () => void;
   name: string;
+  /** Raw name in hebi8.yaml (null when absent); edited directly so English fallbacks never overwrite yaml. */
+  yamlName: string | null;
   group: string;
   groups: string[];
   benchLabel: string | null;
@@ -27,7 +29,7 @@ export interface RowMenuProps {
 type View = "root" | "move" | "rename" | "bench" | "newGroup";
 
 /** The「⋯」menu of an overview row; also opened by right-clicking the row, at the pointer. */
-export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel, onOpen, onMove, onRename, onBench, onRemove, onAddAlert, onClose }: RowMenuProps) {
+export function RowMenu({ at, readOnly, onLogin, name, yamlName, group, groups, benchLabel, onOpen, onMove, onRename, onBench, onRemove, onAddAlert, onClose }: RowMenuProps) {
   const locale = useLocale();
   const en = locale === "en";
   const ref = useRef<HTMLDivElement>(null);
@@ -88,7 +90,7 @@ export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel
           {item(en ? "Open" : "打开", onOpen)}
           {item(en ? "Move to group ▸" : "移到分组 ▸", () => setView("move"))}
           {item(en ? "Rename…" : "改名…", () => {
-            setText(name);
+            setText(yamlName ?? "");
             setView("rename");
           })}
           {item(
@@ -109,7 +111,7 @@ export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel
             .filter((g) => g !== group)
             .map((g) => (
               <button key={g} role="menuitem" onClick={() => onMove(g)} className="menu-item">
-                {displayGroupName(g, locale)}
+                {groupChoiceLabel(g, groups, locale)}
               </button>
             ))}
           {item(en ? "New group…" : "新建分组…", () => {
@@ -120,7 +122,11 @@ export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel
         </>
       )}
       {view === "newGroup" && form(en ? "New group name" : "新分组名", en ? "e.g. Watch" : "例如 观察", (v) => v && onMove(v))}
-      {view === "rename" && form(en ? "Display name" : "显示名称", en ? "Leave blank for default" : "留空用数据源名称", (v) => onRename(v))}
+      {view === "rename" &&
+        form(en ? "Display name" : "显示名称", en ? "Leave blank for default" : "留空用数据源名称", (v) => {
+          if (v === (yamlName ?? "").trim()) onClose();
+          else onRename(v);
+        })}
       {view === "bench" && form(en ? "Benchmark: alias or key" : "基准：别名或 key", "SPY / yahoo:^HSI", (v) => onBench(v || null), en ? "Leave blank to clear" : "留空则清除基准")}
     </div>
   );

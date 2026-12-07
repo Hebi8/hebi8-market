@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ActionResult } from "@/app/actions";
+import type { Locale } from "@/lib/i18n";
 
 export type SaveStatus = { state: "saved"; at: number | null } | { state: "saving" } | { state: "dirty" } | { state: "error"; message: string };
 
@@ -153,7 +154,19 @@ export function useAutosave({ storageKey, initial, savedAt, save, delay = 1000 }
 
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 
-export function statusText(status: SaveStatus): string {
+export function statusText(status: SaveStatus, locale: Locale = "zh"): string {
+  if (locale === "en") {
+    switch (status.state) {
+      case "saved":
+        return status.at ? `Saved ${clock(status.at)}` : "Saved";
+      case "saving":
+        return "Saving…";
+      case "dirty":
+        return "Unsaved";
+      case "error":
+        return `Save failed: ${status.message}`;
+    }
+  }
   switch (status.state) {
     case "saved":
       return status.at ? `已保存 ${clock(status.at)}` : "已保存";

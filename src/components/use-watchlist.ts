@@ -35,7 +35,7 @@ export function useWatchlist<T extends { key: string }>(groups: ListGroup<T>[], 
   });
 
   const run = (op: WatchlistOp, done?: () => void) => {
-    const error = opError(list, op);
+    const error = opError(list, op, locale);
     if (error) return toast(error, { kind: "error" });
     startTransition(async () => {
       apply(op);

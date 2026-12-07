@@ -317,6 +317,7 @@ export function Overview({ data }: { data: OverviewData }) {
           login();
         }}
         name={row.name}
+        yamlName={row.yamlName}
         group={group}
         groups={groupNames}
         benchLabel={row.benchLabel}

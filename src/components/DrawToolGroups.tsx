@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { DRAW_ICONS } from "./chart-icons";
-import { DRAW_GROUPS, type DrawGroup } from "./chart-types";
+import { drawGroups, type DrawGroup } from "./chart-types";
+import { useLocale } from "./UiProvider";
 
 /** The tool a group's button shows: the active one if it is in the group, else the last one used there. */
 export function groupTool(group: DrawGroup, active: string | null, remembered: Record<string, string>): string {
@@ -43,6 +44,8 @@ export function GroupMenuItems({ group, active, onPick, hotkeys = true }: { grou
  * on its right edge opens the group's menu beside it, and the last pick stays on the button.
  */
 export function DrawToolGroups({ active, remembered, onPick }: { active: string | null; remembered: Record<string, string>; onPick: (tool: string, group: string) => void }) {
+  const locale = useLocale();
+  const groups = drawGroups(locale);
   const [open, setOpen] = useState<{ id: string; left: number; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -66,11 +69,11 @@ export function DrawToolGroups({ active, remembered, onPick }: { active: string 
     };
   }, [open]);
 
-  const openGroup = open ? DRAW_GROUPS.find((g) => g.id === open.id) : undefined;
+  const openGroup = open ? groups.find((g) => g.id === open.id) : undefined;
 
   return (
     <>
-      {DRAW_GROUPS.map((group) => {
+      {groups.map((group) => {
         const tool = groupTool(group, active, remembered);
         const Icon = DRAW_ICONS[tool];
         const label = group.sections.flatMap((s) => s.tools).find((t) => t.name === tool);

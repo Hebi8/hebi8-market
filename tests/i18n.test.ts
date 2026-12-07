@@ -1,18 +1,40 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { alertCheckLabel, alertCondLabel, alertWatchlistLabel, describeCondition } from "@/lib/alert-conds";
+import { DRAW_GROUPS, drawGroups, drawToolLabel, rangeLabel } from "@/components/chart-types";
+import { fibPresetLabel } from "@/components/fib";
+import { measureLines } from "@/components/measure";
+import { INDICATORS, indicatorHint, indicatorLabel } from "@/indicators/catalog";
+import { compile, functionHint, seriesVars } from "@/indicators/formula";
+import { describeError, formulaExamples } from "@/indicators/formula-indicators";
+import { alertCheckLabel, alertCondLabel, alertWatchlistLabel, describeCondition, parseCondition } from "@/lib/alert-conds";
 import { alertScope } from "@/lib/alert-view";
-import { checkNote, describeAlert, normalizeConfig } from "@/lib/config";
+import { chartStyleLabel, checkNote, describeAlert, normalizeConfig, parseAlert, parseColumn, usageLimitLabel } from "@/lib/config";
+import { feedbackTypeLabel, parseFeedbackInput } from "@/lib/feedback";
 import { fmtAgo, sessionLabel } from "@/lib/format";
-import { displayGroupName, parseLocale, resolveLocale } from "@/lib/i18n";
+import { describeFailure } from "@/lib/github";
+import { displayGroupName, groupChoiceLabel, parseLocale, resolveLocale } from "@/lib/i18n";
 import { ASSETS, ISSUERS, profileLinks } from "@/lib/links";
 import { benchLabel, nameOf } from "@/lib/names";
+import { addSymbol } from "@/lib/ops";
 import { periodLabel } from "@/lib/periods";
+import { fmtHours } from "@/lib/profile";
 import { analyzeExpression, isCJK, kindLabel, localSearch, rankExternal, typeLabel, type SearchContext } from "@/lib/search";
 import { sourceLabel, tfLabel, tfName } from "@/lib/symbols";
-import { displayName, wellKnownName } from "@/lib/wellknown";
+import { parseSynth } from "@/lib/synth";
+import { convertDrawing, parseTvSources } from "@/lib/tv-drawings";
+import { exportTvList } from "@/lib/tv-import";
+import { statusText } from "@/lib/use-autosave";
+import { JOURNAL_TEMPLATE, journalTemplate, readConfig } from "@/lib/vault";
+import { requireWriter, type Viewer } from "@/lib/viewer";
+import { opError } from "@/lib/watchlist";
+import { displayName, isWellKnownTerm, wellKnownName } from "@/lib/wellknown";
+
+vi.mock("@/lib/sync", () => ({
+  syncOne: vi.fn(async () => ({ ok: true })),
+}));
 
 describe("locale resolution", () => {
   it("parses valid cookie values only", () => {
@@ -297,5 +319,139 @@ describe("alert text localization", () => {
     expect(checkNote({ key: "yahoo:SPY", check: "close" }, "en")).toBe("Bar close");
     expect(checkNote({ key: "yahoo:SPY", check: "price" }, "en")).toBeNull();
     expect(alertScope({ key: null, trigger: "bar", notify: false, check: "close" }, "en")).toBe("All watchlist · Bar close · Once per bar · Overview only");
+  });
+});
+
+describe("group name safety, disambiguation, and yaml protection", () => {
+  it("handles Object.prototype keys safely in displayGroupName and localSearch", () => {
+    expect(displayGroupName("constructor", "en")).toBe("constructor");
+    expect(displayGroupName("toString", "en")).toBe("toString");
+    expect(displayGroupName("__proto__", "en")).toBe("__proto__");
+    const ctx: SearchContext = {
+      watchlist: [{ key: "yahoo:AAPL", name: "Apple", ticker: "AAPL", group: "constructor" }],
+      aliases: {},
+      groups: ["constructor"],
+    };
+    expect(() => localSearch("constructor", ctx, "en")).not.toThrow();
+    expect(localSearch("constructor", ctx, "en").map((r) => r.key)).toContain("yahoo:AAPL");
+  });
+
+  it("disambiguates colliding built-in and custom group names in groupChoiceLabel", () => {
+    expect(groupChoiceLabel("宏观", ["宏观", "Macro"], "en")).toBe("Macro (宏观)");
+    expect(groupChoiceLabel("Macro", ["宏观", "Macro"], "en")).toBe("Macro");
+    expect(groupChoiceLabel("宏观", ["宏观", "美股"], "en")).toBe("Macro");
+    expect(groupChoiceLabel("宏观", ["宏观", "Macro"], "zh")).toBe("宏观");
+  });
+
+  it("recognizes built-in dictionary terms without suppressing custom short aliases", () => {
+    expect(isWellKnownTerm("yahoo:9988.HK", "阿里巴巴")).toBe(true);
+    expect(isWellKnownTerm("yahoo:SPY", "标普 500")).toBe(true);
+    expect(isWellKnownTerm("yahoo:0700.HK", "腾讯控股")).toBe(true);
+    expect(isWellKnownTerm("yahoo:0700.HK", "腾讯")).toBe(false);
+    expect(isWellKnownTerm("yahoo:AAPL", "Apple")).toBe(true);
+  });
+
+  it("does not write English display names or redundant built-in aliases into hebi8.yaml on addSymbol", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hebi8-i18n-ops-"));
+    const prevVault = process.env.HEBI8_VAULT;
+    process.env.HEBI8_VAULT = dir;
+    try {
+      fs.writeFileSync(path.join(dir, "hebi8.yaml"), "groups:\n  - name: 美股\n    symbols: [yahoo:SPY]\n");
+      const viewer: Viewer = { vault: "", dir, login: null, avatarUrl: null, canWrite: true, isOwner: false, shared: false, owner: null };
+      await addSymbol(viewer, { key: "yahoo:9988.HK", group: "美股", alias: "阿里巴巴" }, "en");
+      const cfg = readConfig(dir);
+      expect(cfg.groups[0].symbols.find((s) => s.key === "yahoo:9988.HK")?.name).toBe("阿里巴巴");
+      expect(cfg.aliases["阿里巴巴"]).toBeUndefined();
+      await expect(addSymbol(viewer, { key: "yahoo:9988.HK", group: "美股" }, "en")).rejects.toThrow('yahoo:9988.HK is already in "US Stocks"');
+      await expect(addSymbol(viewer, { key: "yahoo:9988.HK", group: "美股" })).rejects.toThrow("yahoo:9988.HK 已经在「美股」组里");
+    } finally {
+      if (prevVault === undefined) delete process.env.HEBI8_VAULT;
+      else process.env.HEBI8_VAULT = prevVault;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("chart, indicator, formula, and page helper localization", () => {
+  it("translates every drawing group, section, tool label, and range label into English", () => {
+    const groups = drawGroups("en");
+    expect(groups).toHaveLength(DRAW_GROUPS.length);
+    for (const g of groups) {
+      expect(isCJK(g.label), `group ${g.label}`).toBe(false);
+      for (const s of g.sections) {
+        expect(isCJK(s.label), `section ${s.label}`).toBe(false);
+        for (const t of s.tools) {
+          expect(isCJK(t.label), `tool ${t.name}: ${t.label}`).toBe(false);
+          expect(drawToolLabel(t.name, "en")).toBe(t.label);
+        }
+      }
+    }
+    expect(rangeLabel(null, "en")).toBe("All");
+    expect(rangeLabel(1, "zh")).toBe("1年");
+    expect(fibPresetLabel("默认", "en")).toBe("Default");
+    expect(fibPresetLabel("精简回撤", "en")).toBe("Compact Retracement");
+    expect(fibPresetLabel("Rule of 7", "en")).toBe("Rule of 7");
+    expect(fibPresetLabel("My Custom", "en")).toBe("My Custom");
+  });
+
+  it("localizes measurement lines, indicators, formulas, and UI helpers", () => {
+    const enMeasure = measureLines({ from: 100, to: 110, bars: 5, days: 7, volume: 1200 }, 2, "en");
+    expect(enMeasure[1]).toBe("5 bars, 7d");
+    expect(enMeasure[2]).toMatch(/^Vol /);
+    expect(measureLines({ from: 100, to: 110, bars: 1, days: 1, volume: null }, 2, "en")[1]).toBe("1 bar, 1d");
+    expect(measureLines({ from: 100, to: 110, bars: 5, days: 7, volume: 1200 }, 2, "zh")[1]).toBe("5 根K线，7d");
+
+    for (const spec of INDICATORS) {
+      expect(isCJK(indicatorLabel(spec.name, "en")), `indicator ${spec.name}`).toBe(false);
+      const hint = indicatorHint(spec.name, "en");
+      if (hint) expect(isCJK(hint), `indicator hint ${spec.name}`).toBe(false);
+    }
+
+    for (const desc of Object.values(seriesVars("en"))) expect(isCJK(desc)).toBe(false);
+    expect(isCJK(functionHint("sma", "en"))).toBe(false);
+    for (const ex of formulaExamples("en")) expect(isCJK(ex.label)).toBe(false);
+
+    expect(() => compile("close >", { locale: "en" })).toThrow();
+    try {
+      compile("close >", { locale: "en" });
+    } catch (err) {
+      expect(isCJK(describeError(err, "en"))).toBe(false);
+    }
+
+    expect(chartStyleLabel("candle_solid", "en")).toBe("Candles");
+    expect(usageLimitLabel("visitors", "en")).toBe("Daily public unique visitors");
+    expect(feedbackTypeLabel("idea", "en")).toBe("Idea");
+    expect(fmtHours("24x7", "en")).toBe("24/7");
+    expect(fmtHours("24x7", "zh")).toBe("全天");
+    expect(statusText({ state: "saved", at: null }, "en")).toBe("Saved");
+    expect(journalTemplate("zh")).toBe(JOURNAL_TEMPLATE);
+    expect(journalTemplate("en")).toContain("## Market");
+  });
+
+  it("returns localized validation and API errors in en while keeping zh defaults", () => {
+    const readOnly: Viewer = { vault: "", dir: "", login: null, avatarUrl: null, canWrite: false, isOwner: false, shared: true, owner: "alice" };
+    expect(() => requireWriter(readOnly)).toThrow("请先登录");
+    expect(() => requireWriter(readOnly, "en")).toThrow("Please sign in first");
+
+    expect(opError([], { type: "addGroup", name: "" })).toBe("分组名不能为空");
+    expect(opError([], { type: "addGroup", name: "" }, "en")).toBe("Group name cannot be empty");
+
+    expect(() => parseCondition("nope", 1)).toThrow("未知的条件");
+    expect(() => parseCondition("nope", 1, "en")).toThrow('Unknown condition "nope"');
+
+    expect(() => parseAlert({ key: null, cond: "greater", value: 1 }, 0, {}, "alerts", "en")).toThrow("price and channel conditions require a key");
+    expect(() => parseColumn({ label: "", formula: "close" }, 0, "en")).toThrow("label is required");
+    expect(() => parseSynth("UNKNOWN/2", {}, "en")).toThrow('Unknown alias "UNKNOWN"');
+    expect(() => parseFeedbackInput({ type: "bug", title: "" }, "en")).toThrow("Title is required");
+    expect(() => parseTvSources("not json", "en")).toThrow("Not valid JSON");
+
+    const exported = exportTvList([{ name: "数据", items: [{ key: "data:gpu/4090" }] }], "en");
+    expect(exported.skipped[0]?.reason).toBe("Dataset symbol");
+
+    const conv = convertDrawing({ id: "1", symbol: "NASDAQ:NVDA", type: "LineToolUnknown", points: [], state: {} }, { days: [], timeZone: "UTC", sessionMinutes: 390, tick: 0.01 }, "en");
+    expect(conv).toEqual({ ok: false, reason: "Unsupported tool: LineToolUnknown" });
+
+    expect(describeFailure(401, { locale: "en" })).toContain("session expired");
+    expect(describeFailure(401)).toContain("登录已过期");
   });
 });

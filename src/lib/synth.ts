@@ -86,12 +86,13 @@ export function lexSynth(src: string, locale: Locale = "zh"): SynthToken[] {
 }
 
 /** An alias, else a full key (`source:` prefix or quoted). Synthetic keys cannot nest. */
-function refKey(t: RefToken, aliases: Record<string, string>): string {
+function refKey(t: RefToken, aliases: Record<string, string>, locale: Locale = "zh"): string {
+  const en = locale === "en";
   const hasAlias = !t.quoted && Object.hasOwn(aliases, t.text);
-  if (!hasAlias && !t.quoted && !t.text.includes(":")) throw new Error(`未知别名「${t.text}」`);
+  if (!hasAlias && !t.quoted && !t.text.includes(":")) throw new Error(en ? `Unknown alias "${t.text}"` : `未知别名「${t.text}」`);
   const key = hasAlias ? aliases[t.text] : t.text;
-  if (isSynthetic(key)) throw new Error(`合成表达式不能嵌套合成标的「${t.text}」`);
-  if (!isValidKey(key)) throw new Error(`无效的标的 key「${key}」`);
+  if (isSynthetic(key)) throw new Error(en ? `Spread expressions cannot nest synthetic symbol "${t.text}"` : `合成表达式不能嵌套合成标的「${t.text}」`);
+  if (!isValidKey(key)) throw new Error(en ? `Invalid symbol key "${key}"` : `无效的标的 key「${key}」`);
   return key;
 }
 
@@ -216,8 +217,8 @@ class Parser {
 }
 
 /** Parse the part after `=`; throws on unknown aliases or bad syntax. */
-export function parseSynth(expr: string, aliases: Record<string, string>): Synth {
-  return parseTokens(lexSynth(expr), (t) => refKey(t, aliases));
+export function parseSynth(expr: string, aliases: Record<string, string>, locale: Locale = "zh"): Synth {
+  return parseTokens(lexSynth(expr, locale), (t) => refKey(t, aliases, locale), locale);
 }
 
 function parseTokens(lexed: SynthToken[], keyOf: (t: RefToken) => string, locale: Locale = "zh"): Synth {
@@ -249,7 +250,7 @@ function run(node: Node, env: Record<string, Bar>, field: "o" | "h" | "l" | "c")
 }
 
 /** The real keys a key's bars come from: a synthetic key's operands, else the key itself. */
-export const operands = (key: string, aliases: Record<string, string>): string[] => (isSynthetic(key) ? parseSynth(key.slice(1), aliases).keys : [key]);
+export const operands = (key: string, aliases: Record<string, string>, locale: Locale = "zh"): string[] => (isSynthetic(key) ? parseSynth(key.slice(1), aliases, locale).keys : [key]);
 
 /** Field-by-field evaluation; days before every operand has data are dropped. */
 export function evalSynth(synth: Synth, series: Record<string, Bar[]>): Bar[] {

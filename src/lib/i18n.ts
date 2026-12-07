@@ -72,6 +72,14 @@ export function resolveLocale(cookieValue: string | null | undefined, acceptLang
   return "en";
 }
 
+/** Resolve locale from a NextRequest-like object (cookie first, then Accept-Language). */
+export function localeFromRequest(req: {
+  cookies: { get(name: string): { value: string } | undefined };
+  headers: { get(name: string): string | null };
+}): Locale {
+  return resolveLocale(req.cookies.get(LOCALE_COOKIE)?.value, req.headers.get("accept-language"));
+}
+
 /** Built-in default group names as displayed in English; raw yaml group names are never mutated. */
 const DEFAULT_GROUP_NAMES_EN: Record<string, string> = {
   美股: "US Stocks",
@@ -84,5 +92,18 @@ const DEFAULT_GROUP_NAMES_EN: Record<string, string> = {
 
 /** Display name of a watchlist group for UI rendering; custom group names stay untouched. */
 export function displayGroupName(name: string, locale: Locale = DEFAULT_LOCALE): string {
-  return locale === "en" ? (DEFAULT_GROUP_NAMES_EN[name] ?? name) : name;
+  return locale === "en" && Object.hasOwn(DEFAULT_GROUP_NAMES_EN, name) ? DEFAULT_GROUP_NAMES_EN[name] : name;
+}
+
+/**
+ * Label a group inside a chooser (move menu, search group chips): when two groups in the same
+ * watchlist render to the same English display name (e.g. built-in `宏观` and custom `Macro`),
+ * append the raw yaml name on the translated entry so both remain distinguishable.
+ */
+export function groupChoiceLabel(name: string, allGroups: readonly string[], locale: Locale = DEFAULT_LOCALE): string {
+  const shown = displayGroupName(name, locale);
+  if (locale !== "en") return shown;
+  const dup = allGroups.filter((g) => displayGroupName(g, "en") === shown).length > 1;
+  if (!dup) return shown;
+  return shown === name ? shown : `${shown} (${name})`;
 }

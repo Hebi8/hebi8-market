@@ -23,6 +23,17 @@ export const CHART_STYLES: Record<ChartStyle, string> = {
   area: "面积",
 };
 
+const CHART_STYLES_EN: Record<ChartStyle, string> = {
+  candle_solid: "Candles",
+  candle_up_stroke: "Hollow candles",
+  ohlc: "Bars",
+  area: "Area",
+};
+
+export function chartStyleLabel(style: ChartStyle, locale: Locale = "zh"): string {
+  return locale === "en" ? CHART_STYLES_EN[style] : CHART_STYLES[style];
+}
+
 export interface WatchItem {
   key: string;
   /** Display name from the yaml; null falls back to what the source reports */
@@ -145,6 +156,11 @@ export interface UsageLimits {
 }
 
 export const USAGE_LIMITS: Record<keyof UsageLimits, string> = { visitors: "每日公网独立访客", limited: "每日上游疑似限流次数" };
+const USAGE_LIMITS_EN: Record<keyof UsageLimits, string> = { visitors: "Daily public unique visitors", limited: "Daily upstream rate-limit hits" };
+
+export function usageLimitLabel(kind: keyof UsageLimits, locale: Locale = "zh"): string {
+  return locale === "en" ? USAGE_LIMITS_EN[kind] : USAGE_LIMITS[kind];
+}
 
 export class ConfigError extends Error {}
 
@@ -161,13 +177,14 @@ export function resolveKey(ref: string, aliases: Record<string, string>): string
   return Object.hasOwn(aliases, r) ? aliases[r] : r;
 }
 
-function checkKey(key: string, aliases: Record<string, string>, where: string): void {
-  if (!isValidKey(key)) throw new ConfigError(`${where}：无效的 key「${key}」，应为 source:ticker 或 =表达式`);
+function checkKey(key: string, aliases: Record<string, string>, where: string, locale: Locale = "zh"): void {
+  const en = locale === "en";
+  if (!isValidKey(key)) throw new ConfigError(en ? `${where}: invalid key "${key}", expected source:ticker or =expression` : `${where}：无效的 key「${key}」，应为 source:ticker 或 =表达式`);
   if (isSynthetic(key)) {
     try {
-      parseSynth(key.slice(1), aliases);
+      parseSynth(key.slice(1), aliases, locale);
     } catch (err) {
-      throw new ConfigError(`${where}：${err instanceof Error ? err.message : String(err)}`);
+      throw new ConfigError(`${where}${en ? ": " : "："}${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }
@@ -458,58 +475,70 @@ export function describeAlert(a: Pick<AlertDef, "condition" | "when" | "tf">, lo
 }
 
 /** One entry of `columns`; exported so a write-back can match an entry by its parsed id. */
-export function parseColumn(raw: unknown, i: number): ColumnDef {
+export function parseColumn(raw: unknown, i: number, locale: Locale = "zh"): ColumnDef {
+  const en = locale === "en";
   const d = obj(raw);
   const where = `columns[${i}]`;
   const label = text(d.label);
   const formula = text(d.formula);
-  if (!label) throw new ConfigError(`${where}：需要 label`);
-  if (!formula) throw new ConfigError(`${where}：需要 formula`);
+  if (!label) throw new ConfigError(en ? `${where}: label is required` : `${where}：需要 label`);
+  if (!formula) throw new ConfigError(en ? `${where}: formula is required` : `${where}：需要 formula`);
   const tf = d.tf === undefined ? ("D" as const) : d.tf;
-  if (!isTimeframe(tf)) throw new ConfigError(`${where}：无效的周期「${String(d.tf)}」，应为 D / 3D / W / M / Q / Y`);
+  if (!isTimeframe(tf)) throw new ConfigError(en ? `${where}: invalid timeframe "${String(d.tf)}", expected D / 3D / W / M / Q / Y` : `${where}：无效的周期「${String(d.tf)}」，应为 D / 3D / W / M / Q / Y`);
   const format = d.format === undefined ? ("number" as const) : d.format;
-  if (!isColumnFormat(format)) throw new ConfigError(`${where}：format 应为 number、pct 或 ratio`);
+  if (!isColumnFormat(format)) throw new ConfigError(en ? `${where}: format must be number, pct, or ratio` : `${where}：format 应为 number、pct 或 ratio`);
   let id: string;
   if (d.id === undefined || d.id === null) {
     id = `c_${hash6(`${label}|${formula}|${tf}|${format}`)}`;
   } else {
     const own = text(d.id);
-    if (!own || !COLUMN_ID.test(own)) throw new ConfigError(`${where}：id「${String(d.id)}」只能用字母、数字、下划线、横线`);
-    if (RESERVED_COLUMN_IDS.has(own)) throw new ConfigError(`${where}：id「${own}」为保留名称，请换一个`);
+    if (!own || !COLUMN_ID.test(own)) throw new ConfigError(en ? `${where}: id "${String(d.id)}" may only contain letters, digits, underscores, and hyphens` : `${where}：id「${String(d.id)}」只能用字母、数字、下划线、横线`);
+    if (RESERVED_COLUMN_IDS.has(own)) throw new ConfigError(en ? `${where}: id "${own}" is reserved, please choose another` : `${where}：id「${own}」为保留名称，请换一个`);
     id = own;
   }
   return { id, label, formula, tf, format };
 }
 
 /** One entry of `alerts`; exported so a write-back can find an entry by its id. */
-export function parseAlert(raw: unknown, i: number, aliases: Record<string, string>, list = "alerts"): AlertDef {
+export function parseAlert(raw: unknown, i: number, aliases: Record<string, string>, list = "alerts", locale: Locale = "zh"): AlertDef {
+  const en = locale === "en";
   const d = obj(raw);
   const where = `${list}[${i}]`;
   const ref = text(d.key);
   const key = ref ? resolveKey(ref, aliases) : null;
-  if (key) checkKey(key, aliases, `${where}.key`);
+  if (key) checkKey(key, aliases, `${where}.key`, locale);
   const when = text(d.when);
-  if (when && d.cond !== undefined) throw new ConfigError(`${where}：when 和 cond 只能写一个`);
-  if (!when && d.cond === undefined) throw new ConfigError(`${where}：需要 cond + value，或 when 公式`);
+  if (when && d.cond !== undefined) throw new ConfigError(en ? `${where}: specify either when or cond, not both` : `${where}：when 和 cond 只能写一个`);
+  if (!when && d.cond === undefined) throw new ConfigError(en ? `${where}: requires cond + value, or a when formula` : `${where}：需要 cond + value，或 when 公式`);
   let condition: AlertCondition | null = null;
   if (!when) {
     try {
-      condition = parseCondition(d.cond, d.value);
+      condition = parseCondition(d.cond, d.value, locale);
     } catch (err) {
-      throw new ConfigError(`${where}：${err instanceof Error ? err.message : String(err)}`);
+      throw new ConfigError(`${where}${en ? ": " : "："}${err instanceof Error ? err.message : String(err)}`);
     }
-    if (!key && ALERT_CONDS[condition.cond].value !== "move") throw new ConfigError(`${where}：价格和通道条件要写 key；不写 key 的警报对全部自选生效，只能用涨跌 % 或 when 公式`);
+    if (!key && ALERT_CONDS[condition.cond].value !== "move") {
+      throw new ConfigError(
+        en
+          ? `${where}: price and channel conditions require a key; watchlist-wide alerts only support % move or a when formula`
+          : `${where}：价格和通道条件要写 key；不写 key 的警报对全部自选生效，只能用涨跌 % 或 when 公式`,
+      );
+    }
   }
   const trigger = key ? (d.trigger ?? "once") : "bar";
-  if (trigger !== "once" && trigger !== "bar") throw new ConfigError(`${where}：trigger 应为 once 或 bar`);
+  if (trigger !== "once" && trigger !== "bar") throw new ConfigError(en ? `${where}: trigger must be once or bar` : `${where}：trigger 应为 once 或 bar`);
   for (const flag of ["enabled", "notify", "draft"]) {
-    if (d[flag] !== undefined && typeof d[flag] !== "boolean") throw new ConfigError(`${where}：${flag} 应为 true 或 false`);
+    if (d[flag] !== undefined && typeof d[flag] !== "boolean") throw new ConfigError(en ? `${where}: ${flag} must be true or false` : `${where}：${flag} 应为 true 或 false`);
   }
   const check = d.check ?? defaultCheck(key);
-  if (check !== "price" && check !== "close") throw new ConfigError(`${where}：check 应为 price（盘中价格）或 close（K 线收盘）`);
+  if (check !== "price" && check !== "close") {
+    throw new ConfigError(en ? `${where}: check must be price (intraday) or close (bar close)` : `${where}：check 应为 price（盘中价格）或 close（K 线收盘）`);
+  }
   const tf = when && isTimeframe(d.tf) ? d.tf : ("D" as const);
   const own = text(d.id);
-  if (own && !/^[A-Za-z0-9_-]+$/.test(own)) throw new ConfigError(`${where}：id「${own}」只能用字母、数字、下划线、横线`);
+  if (own && !/^[A-Za-z0-9_-]+$/.test(own)) {
+    throw new ConfigError(en ? `${where}: id "${own}" may only contain letters, digits, underscores, and hyphens` : `${where}：id「${own}」只能用字母、数字、下划线、横线`);
+  }
   // pausing, or switching the trigger or the check, keeps the id, so the alert keeps its state
   const scope = key ?? "*";
   const identity = condition ? `${scope}|${condition.cond}|${JSON.stringify(condition.value)}` : `${scope}|${when}|${tf}`;

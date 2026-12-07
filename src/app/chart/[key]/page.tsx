@@ -5,9 +5,10 @@ import { publicUrl } from "@/lib/app-info";
 import { BRAND } from "@/lib/brand";
 import { ConfigErrorView } from "@/components/ConfigErrorView";
 import { allItems, findItem } from "@/lib/config";
+import { getLocale } from "@/lib/i18n-server";
 import { renderMarkdown } from "@/lib/markdown";
 import { benchLabel, nameOf } from "@/lib/names";
-import { CHANGE_PERIODS } from "@/lib/periods";
+import { periodLabel } from "@/lib/periods";
 import { profileView } from "@/lib/profiles";
 import { overviewStats, tradedPrice } from "@/lib/quotes";
 import { listSymbols } from "@/lib/store";
@@ -38,10 +39,17 @@ export async function generateMetadata({ params }: { params: Promise<{ key: stri
 
 export default async function ChartPage({ params }: { params: Promise<{ key: string }> }) {
   const key = decodeChartKey((await params).key);
+  const locale = await getLocale();
   const viewer = await getViewer();
   const { config, error } = readConfigSafe(viewer.dir);
   if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} />;
-  if (!isValidKey(key)) return <main className="p-6 text-sm text-muted">无效的 key「{key}」，例如 /chart/yahoo%3ASPY</main>;
+  if (!isValidKey(key)) {
+    return (
+      <main className="p-6 text-sm text-muted">
+        {locale === "en" ? `Invalid key "${key}", e.g. /chart/yahoo%3ASPY` : `无效的 key「${key}」，例如 /chart/yahoo%3ASPY`}
+      </main>
+    );
+  }
 
   const item = findItem(config, key);
   const symbols = listSymbols();
@@ -52,7 +60,7 @@ export default async function ChartPage({ params }: { params: Promise<{ key: str
   // display names for everything the chart may show: yaml name > dictionary > source
   const names: Record<string, string> = {};
   for (const k of [...Object.keys(symbols), ...allItems(config).map((i) => i.key), ...state.compare.map((c) => c.key), key]) {
-    names[k] = nameOf(config, k, symbols[k]?.name);
+    names[k] = nameOf(config, k, symbols[k]?.name, locale);
   }
   // the watchlist in yaml order and groups, for the side panel and Space / Shift+Space
   const stats = overviewStats(viewer.vault, config, symbols);
@@ -71,7 +79,7 @@ export default async function ChartPage({ params }: { params: Promise<{ key: str
   }));
 
   // alerts and personal Fibonacci templates stay private like notes: a visitor sees none
-  const alerts = viewer.canWrite ? alertViews(viewer.vault, config, symbols) : [];
+  const alerts = viewer.canWrite ? alertViews(viewer.vault, config, symbols, locale) : [];
   const chartPrefs = viewer.canWrite ? config.chart : { ...config.chart, fibTemplates: [] };
 
   return (
@@ -85,10 +93,10 @@ export default async function ChartPage({ params }: { params: Promise<{ key: str
       formulas={config.indicators}
       aliases={config.aliases}
       bench={item?.bench ?? null}
-      benchLabel={item?.bench ? benchLabel(config, item.bench, symbols[item.bench]?.name) : null}
+      benchLabel={item?.bench ? benchLabel(config, item.bench, symbols[item.bench]?.name, locale) : null}
       names={names}
       watchlist={watchlist}
-      changeLabel={CHANGE_PERIODS.find((p) => p.key === period)?.label ?? period}
+      changeLabel={periodLabel(period, locale)}
       chartState={state}
       note={note}
       noteHtml={note ? renderMarkdown(note) : null}
@@ -96,7 +104,7 @@ export default async function ChartPage({ params }: { params: Promise<{ key: str
       readOnly={!viewer.canWrite}
       alerts={alerts}
       livePrice={latestPrice(key, config).price}
-      profile={profileView(key, config)}
+      profile={profileView(key, config, locale)}
       tradedPrice={tradedPrice(key)}
       shareUrl={`${publicUrl()}/chart/${encodeURIComponent(key)}`}
     />

@@ -8,6 +8,7 @@
  */
 import crypto from "node:crypto";
 import { callAt, callBot, probe, type Bot } from "./bot-api";
+import type { Locale } from "./i18n";
 import { readNotifyConfig, sendTelegram, setUserChannel } from "./notify";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -69,22 +70,29 @@ export function startProbes(): void {
 }
 
 /** The bot's @username from getMe, cached per token; throws when Telegram does not accept the token. */
-export async function botName(bot: Bot): Promise<string> {
+export async function botName(bot: Bot, locale: Locale = "zh"): Promise<string> {
   const known = state.botNames.get(bot.token);
   if (known) return known;
   const me = await callBot<{ username?: string }>(bot, "getMe", {});
-  if (!me.username) throw new Error("Telegram getMe 没有返回 bot 用户名");
+  if (!me.username) throw new Error(locale === "en" ? "Telegram getMe did not return a bot username" : "Telegram getMe 没有返回 bot 用户名");
   state.botNames.set(bot.token, me.username);
   return me.username;
 }
 
 /** A new code for this login (replacing any earlier one) and the link that sends it to the bot. */
-export async function startBinding(login: string, now = Date.now()): Promise<{ url: string; expiresAt: number }> {
+export async function startBinding(login: string, now = Date.now(), locale: Locale = "zh"): Promise<{ url: string; expiresAt: number }> {
+  const en = locale === "en";
   const bot = instanceBot();
-  if (!bot) throw new Error("这台 hebi8/market 没有配置 Telegram bot（notify.json 的 telegram.token），请找部署的人");
-  const name = await botName(bot);
+  if (!bot) {
+    throw new Error(
+      en
+        ? "This hebi8/market instance has no Telegram bot configured (telegram.token in notify.json). Contact the instance owner."
+        : "这台 hebi8/market 没有配置 Telegram bot（notify.json 的 telegram.token），请找部署的人",
+    );
+  }
+  const name = await botName(bot, locale);
   // replaced while getMe was out, on the page or by hand; another start for the same bot is fine
-  if (checkConfig(bot.token) === "changed") throw new Error("bot 已更换，请重新开始绑定");
+  if (checkConfig(bot.token) === "changed") throw new Error(en ? "The bot was changed; please start linking again" : "bot 已更换，请重新开始绑定");
   // the token was changed by hand since the last codes: theirs are for the old bot
   if (state.token !== bot.token) resetBindings();
   state.token = bot.token;

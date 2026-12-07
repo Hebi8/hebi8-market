@@ -4,6 +4,7 @@
  * writes the same format. Keys and TradingView symbols are matched through `keyIdentity` /
  * `tvIdentity`, so `yahoo:NVDA` and `NASDAQ:NVDA` count as the same symbol. Pure, for both sides.
  */
+import type { Locale } from "./i18n";
 import { isSynthetic, parseKey } from "./symbols";
 
 export interface TvSection {
@@ -208,23 +209,24 @@ export interface ExportResult {
   skipped: { key: string; group: string; reason: string }[];
 }
 
-function skipReason(key: string): string {
-  if (isSynthetic(key)) return "合成标的";
+function skipReason(key: string, locale: Locale = "zh"): string {
+  const en = locale === "en";
+  if (isSynthetic(key)) return en ? "Synthetic symbol" : "合成标的";
   const { source } = parseKey(key);
-  if (source === "data") return "数据集标的";
-  if (source === "yahoo" && yahooToTv(parseKey(key).ticker, "NASDAQ")) return "交易所未知（同步一次后再导出）";
-  return "没有对应的 TradingView 代码";
+  if (source === "data") return en ? "Dataset symbol" : "数据集标的";
+  if (source === "yahoo" && yahooToTv(parseKey(key).ticker, "NASDAQ")) return en ? "Unknown exchange (sync once then export)" : "交易所未知（同步一次后再导出）";
+  return en ? "No matching TradingView symbol" : "没有对应的 TradingView 代码";
 }
 
 /** The watchlist as a TradingView list file; groups left empty are left out. */
-export function exportTvList(groups: { name: string; items: ExportItem[] }[]): ExportResult {
+export function exportTvList(groups: { name: string; items: ExportItem[] }[], locale: Locale = "zh"): ExportResult {
   const parts: string[] = [];
   const skipped: ExportResult["skipped"] = [];
   let count = 0;
   for (const g of groups) {
     const symbols = g.items.flatMap((item) => {
       const symbol = tvSymbolOf(item.key, item.exchange);
-      if (!symbol) skipped.push({ key: item.key, group: g.name, reason: skipReason(item.key) });
+      if (!symbol) skipped.push({ key: item.key, group: g.name, reason: skipReason(item.key, locale) });
       return symbol ? [symbol] : [];
     });
     if (!symbols.length) continue;

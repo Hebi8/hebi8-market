@@ -61,13 +61,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <UiProvider locale={locale} ctx={searchCtx} readOnly={!viewer?.canWrite} webLogin={webLogin}>
           <SiteHeader>
             <Link href="/" className="flex shrink-0 items-baseline gap-3" title={brandTagline(locale)}>
-              <span className="font-mono text-xs tracking-tight sm:text-sm">{BRAND}</span>
+              <span className="font-mono text-[11px] tracking-tight sm:text-sm">{BRAND}</span>
               <span className="hidden text-[11px] text-muted lg:inline">{brandSlogan(locale)}</span>
             </Link>
             <div className="flex min-w-0 flex-1 justify-end sm:justify-center">
               <SearchTrigger />
             </div>
-            <nav className="flex shrink-0 items-center gap-2 text-xs text-muted sm:gap-4">
+            <nav className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted sm:gap-4 sm:text-xs">
               <Link href="/" className="hidden hover:text-fg sm:inline">
                 {locale === "en" ? "Overview" : "总览"}
               </Link>
@@ -77,7 +77,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <Link href="/settings" className="hover:text-fg">
                 {locale === "en" ? "Settings" : "设置"}
               </Link>
-              <ChangelogLink className="hidden sm:inline" />
+              <ChangelogLink />
               {viewer?.shared && (
                 <Account user={viewer.login ? { login: viewer.login, avatarUrl: viewer.avatarUrl ?? "" } : null} enabled={Boolean(githubClientId())} owner={viewer.isOwner} />
               )}

@@ -10,7 +10,7 @@ export function SiteHeader({ children }: { children: React.ReactNode }) {
   const full = usePathname().startsWith("/chart/");
   return (
     <header className="site-header border-b border-line">
-      <div className={`mx-auto flex h-12 items-center gap-2 px-3 sm:gap-4 ${full ? "" : "max-w-[1400px] sm:px-5"}`}>{children}</div>
+      <div className={`mx-auto flex h-12 items-center gap-1.5 px-2 sm:gap-4 sm:px-3 ${full ? "" : "max-w-[1400px] sm:px-5"}`}>{children}</div>
     </header>
   );
 }

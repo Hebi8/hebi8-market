@@ -197,6 +197,14 @@ function isDefaultZhName(key: string, yamlName: string): boolean {
   return Boolean(entry && (yamlName === entry.zh || entry.zhAliases?.includes(yamlName)));
 }
 
+/** True when `term` is already one of `key`'s built-in dictionary names or aliases. */
+export function isWellKnownTerm(key: string, term: string): boolean {
+  const entry = byKey.get(key);
+  if (!entry) return false;
+  const lower = term.toLowerCase();
+  return entry.zh === term || Boolean(entry.zhAliases?.includes(term)) || entry.en?.toLowerCase() === lower || entry.aliases.some((a) => a.toLowerCase() === lower);
+}
+
 function synthDefaultZhMatches(key: string, yamlName: string, aliases?: Record<string, string>): boolean {
   const tokens = lexSynth(key.slice(1));
   if (tokens.some((t) => t.type === "bad")) return false;

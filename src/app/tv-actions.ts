@@ -7,6 +7,8 @@
 import { revalidatePath } from "next/cache";
 import { isMap, isSeq, type Document, type YAMLMap, type YAMLSeq } from "yaml";
 import { findItem, type Config } from "@/lib/config";
+import type { Locale } from "@/lib/i18n";
+import { getLocale } from "@/lib/i18n-server";
 import { getSymbol, readDaily } from "@/lib/store";
 import { syncAll, syncOne } from "@/lib/sync";
 import { convertDrawings, importedIds, layoutId, sessionMinutes, tickOf, normalizeDrawing, type DrawingContext, type TvDrawing } from "@/lib/tv-drawings";
@@ -18,9 +20,10 @@ import { wellKnownName } from "@/lib/wellknown";
 
 export type TvResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
-async function run<T>(fn: (viewer: Viewer) => Promise<T> | T): Promise<TvResult<T>> {
+async function run<T>(fn: (viewer: Viewer, locale: Locale) => Promise<T> | T): Promise<TvResult<T>> {
   try {
-    const result = await fn(requireWriter(await getViewer()));
+    const locale = await getLocale();
+    const result = await fn(requireWriter(await getViewer(), locale), locale);
     return { ok: true, ...result };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -56,12 +59,13 @@ export interface TvListInput {
  * The plan is worked out again here from the current yaml, the same way the page previewed it.
  */
 export async function importTvList(input: TvListInput): Promise<TvResult<{ added: number; groups: number }>> {
-  return run(({ dir }) => {
+  return run(({ dir }, locale) => {
+    const en = locale === "en";
     const cfg = readConfig(dir);
     const plan = planTvImport(parseTvList(String(input.text ?? ""), String(input.fallback ?? "").trim() || "TradingView"), watchedGroups(cfg), input.mode);
     const added = plan.flatMap((g) => g.rows.filter((r) => r.status === "new")).length;
-    if (!plan.length) throw new Error("文件里没有标的");
-    if (input.mode === "merge" && !added) throw new Error("文件里的标的都已经在自选里了");
+    if (!plan.length) throw new Error(en ? "No symbols found in file" : "文件里没有标的");
+    if (input.mode === "merge" && !added) throw new Error(en ? "All symbols in the file are already in your watchlist" : "文件里的标的都已经在自选里了");
 
     updateConfig(dir, (doc) => {
       if (input.mode === "merge") {
@@ -149,37 +153,37 @@ function bySymbol(drawings: TvDrawing[]): Map<string, TvDrawing[]> {
   return out;
 }
 
-const EXPRESSION = "表达式标的，没有对应的图表";
+const expressionReason = (locale: Locale) => (locale === "en" ? "Expression symbol; no matching chart" : "表达式标的，没有对应的图表");
 
-function summarize(dir: string, cfg: Config, drawings: TvDrawing[]): SymbolDrawings[] {
+function summarize(dir: string, cfg: Config, drawings: TvDrawing[], locale: Locale): SymbolDrawings[] {
   const watched = watchedByIdentity(watchedGroups(cfg));
   const unwatched = new Map<string, string>();
   return [...bySymbol(drawings)].map(([symbol, list]): SymbolDrawings => {
-    if (!isTvSymbol(symbol)) return { symbol, key: null, group: null, expression: true, total: list.length, ready: 0, already: 0, skipped: { [EXPRESSION]: list.length } };
+    if (!isTvSymbol(symbol)) return { symbol, key: null, group: null, expression: true, total: list.length, ready: 0, already: 0, skipped: { [expressionReason(locale)]: list.length } };
     const id = tvIdentity(symbol);
     const hit = watched.get(id);
     const first = hit ? undefined : unwatched.get(id);
     if (!hit && !first) unwatched.set(id, symbol);
     const key = hit?.key ?? tvKey(first ?? symbol);
     const imported = hit ? importedIds(readChartState(dir, key).overlays) : new Set<string>();
-    const conv = convertDrawings(list, contextOf(key, symbol), imported);
+    const conv = convertDrawings(list, contextOf(key, symbol), imported, locale);
     return { symbol, key: hit?.key ?? null, group: hit?.group ?? null, ...(first ? { sameAs: first } : {}), total: list.length, ready: conv.overlays.length, already: conv.already, skipped: conv.skipped };
   });
 }
 
 /** The two cookies as typed, for this request only. */
-function sessionOf(input: { sessionid: string; sign: string }) {
+function sessionOf(input: { sessionid: string; sign: string }, locale: Locale) {
   const session = String(input.sessionid ?? "").trim();
   const sign = String(input.sign ?? "").trim();
-  if (!session || !sign) throw new Error("sessionid 和 sessionid_sign 都要填");
+  if (!session || !sign) throw new Error(locale === "en" ? "Both sessionid and sessionid_sign are required" : "sessionid 和 sessionid_sign 都要填");
   return { session, sign };
 }
 
 /** The account's layouts, last modified first, to pick the one to fetch; the cookies are used for this request only. */
 export async function listTvLayouts(input: { sessionid: string; sign: string }): Promise<TvResult<{ layouts: TvLayout[] }>> {
-  return run(async () => {
-    const { session, sign } = sessionOf(input);
-    return { layouts: await fetchLayouts(session, sign) };
+  return run(async (_, locale) => {
+    const { session, sign } = sessionOf(input, locale);
+    return { layouts: await fetchLayouts(session, sign, locale) };
   });
 }
 
@@ -190,17 +194,20 @@ const normalizeAll = (list: unknown[]) => (Array.isArray(list) ? list : []).map(
  * request only; from pasted JSON the page has already parsed it.
  */
 export async function previewTvDrawings(source: DrawingsSource): Promise<TvResult<DrawingsPreview>> {
-  return run(async ({ dir }) => {
+  return run(async ({ dir }, locale) => {
+    const en = locale === "en";
     let drawings: TvDrawing[];
     let origins: DrawingsPreview["origins"];
     if ("layout" in source) {
       const layout = layoutId(String(source.layout ?? ""));
-      if (!layout) throw new Error("看不出布局 ID：填 https://www.tradingview.com/chart/<ID>/ 或 ID 本身");
-      const { session, sign } = sessionOf(source);
-      ({ drawings, origins } = await fetchLayoutDrawings(layout, session, sign));
+      if (!layout) {
+        throw new Error(en ? "Could not recognize layout ID: enter https://www.tradingview.com/chart/<ID>/ or the ID itself" : "看不出布局 ID：填 https://www.tradingview.com/chart/<ID>/ 或 ID 本身");
+      }
+      const { session, sign } = sessionOf(source, locale);
+      ({ drawings, origins } = await fetchLayoutDrawings(layout, session, sign, locale));
     } else drawings = normalizeAll(source.drawings);
-    if (!drawings.length) throw new Error("没有找到画线");
-    return { drawings, symbols: summarize(dir, readConfig(dir), drawings), ...(origins ? { origins } : {}) };
+    if (!drawings.length) throw new Error(en ? "No drawings found" : "没有找到画线");
+    return { drawings, symbols: summarize(dir, readConfig(dir), drawings, locale), ...(origins ? { origins } : {}) };
   });
 }
 
@@ -221,7 +228,7 @@ export interface DrawingsImported {
  * stay, and the TradingView ids are remembered so a second import adds nothing.
  */
 export async function importTvDrawings(input: DrawingsImportInput): Promise<TvResult<DrawingsImported>> {
-  return run(async ({ dir }) => {
+  return run(async ({ dir }, locale) => {
     const drawings = normalizeAll(input.drawings);
     const groups = bySymbol(drawings);
     const failed: DrawingsImported["failed"] = [];
@@ -238,7 +245,7 @@ export async function importTvDrawings(input: DrawingsImportInput): Promise<TvRe
         adding.push([symbol, key, target]);
         // an equivalent symbol later in the batch goes with this one
         watched.set(tvIdentity(symbol), { key, group: target });
-      } else failed.push({ symbol, error: outcome.error ?? "拉取失败" });
+      } else failed.push({ symbol, error: outcome.error ?? (locale === "en" ? "Fetch failed" : "拉取失败") });
     }
     if (adding.length) {
       // the yaml as it is after the fetches: what got watched meanwhile is not added twice
@@ -255,7 +262,7 @@ export async function importTvDrawings(input: DrawingsImportInput): Promise<TvRe
       const key = byId.get(tvIdentity(symbol))?.key;
       if (!key || !findItem(cfg, key)) continue;
       const state = readChartState(dir, key);
-      const conv = convertDrawings(list, contextOf(key, symbol), importedIds(state.overlays));
+      const conv = convertDrawings(list, contextOf(key, symbol), importedIds(state.overlays), locale);
       if (conv.overlays.length) writeChartState(dir, key, { ...state, overlays: [...state.overlays, ...conv.overlays] });
       symbols.push({ symbol, key, imported: conv.overlays.length, already: conv.already, skipped: conv.skipped });
     }

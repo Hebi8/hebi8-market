@@ -2,6 +2,7 @@
 import type { RefSeries } from "@/indicators/formula";
 import type { BarsTail, ChartBar } from "./api-types";
 import { findItem, type Config } from "./config";
+import type { Locale } from "./i18n";
 import { aggregate, align, applyPrices, bucketStart, hasWeekendBars, nextBucketStart, yearOpens as computeYearOpens, type Bar, type Prices } from "./series";
 import { dayCloseAt, latestCloseInRange, periodClose, weekendTrading } from "./session";
 import { calendarOfRow, getSymbol, readDaily } from "./store";
@@ -246,10 +247,13 @@ export function lastInputs(key: string, bars: Bar[], aliases: Record<string, str
 }
 
 /** Why a synthetic key has no bars: each operand without any, with its sync error. */
-export function synthNoData(key: string, cfg: Config, syncError: (key: string) => string | null, read: DailyReader = readDaily): string {
-  const missing = parseSynth(key.slice(1), cfg.aliases).keys.filter((k) => read(k).length === 0);
-  if (missing.length === 0) return "各操作数的日期没有重叠";
-  return missing.map((k) => `${k}：${syncError(k) ?? "暂无数据，等待同步"}`).join("；");
+export function synthNoData(key: string, cfg: Config, syncError: (key: string) => string | null, read: DailyReader = readDaily, locale: Locale = "zh"): string {
+  const en = locale === "en";
+  const missing = parseSynth(key.slice(1), cfg.aliases, locale).keys.filter((k) => read(k).length === 0);
+  if (missing.length === 0) return en ? "Operands have no overlapping dates" : "各操作数的日期没有重叠";
+  return missing
+    .map((k) => (en ? `${k}: ${syncError(k) ?? "No data yet, waiting for sync"}` : `${k}：${syncError(k) ?? "暂无数据，等待同步"}`))
+    .join(en ? "; " : "；");
 }
 
 /**

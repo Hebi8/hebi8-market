@@ -18,6 +18,7 @@ import {
   type OverlayTemplate,
   type Point,
 } from "klinecharts";
+import type { Locale } from "@/lib/i18n";
 import { DRAW_DONE, MEASURE_TOOL, SCALED_DRAWINGS } from "./chart-types";
 import { bendLine, bendPolygon, bendRect, fitLine, fromSpace, makeWarp, movePrices, toSpace, type PriceScale, type Warp } from "./drawing-scale";
 import { lineOf, withAlpha } from "./drawing-style";
@@ -35,6 +36,10 @@ type C = Coordinate;
 const theme = { up: "#16a34a", down: "#dc2626", text: "#1c1b19" };
 export function setOverlayTheme(next: typeof theme) {
   Object.assign(theme, next);
+}
+let overlayLocale: Locale = "zh";
+export function setOverlayLocale(locale: Locale) {
+  overlayLocale = locale;
 }
 
 /** The chart the regression and position tools read bars from while they are drawn or dragged. */
@@ -304,10 +309,11 @@ const timestampOf = (chart: Chart, index: number): number => storeOf(chart).data
 /** The time of the bar a timestamp falls in on the chart's period, also past the last bar. */
 export const snapToBar = (chart: Chart, timestamp: number): number => timestampOf(chart, dataIndexOf(chart, timestamp));
 
-/** "12 根 K 线 · 84 天" between two points. */
+/** "12 根 K 线 · 84 天" / "12 bars · 84d" between two points. */
 function span(p: Params, a: Partial<Point>, b: Partial<Point>): string {
   const bars = dataIndexOf(p.chart, b.timestamp ?? 0) - dataIndexOf(p.chart, a.timestamp ?? 0);
   const days = Math.round(((b.timestamp ?? 0) - (a.timestamp ?? 0)) / 86400000);
+  if (overlayLocale === "en") return `${bars} ${Math.abs(bars) === 1 ? "bar" : "bars"} · ${days}d`;
   return `${bars} 根K线 · ${days} 天`;
 }
 
@@ -868,10 +874,18 @@ const patterns: Template[] = [
       ...(d ? [line(ray(b, d), DASHED, true)] : []),
     ];
   }),
-  pattern("headShoulders", ["", "左肩", "", "头", "", "右肩", ""], (p) => {
-    const [, , n1, , n2] = p.coordinates;
-    return n2 ? [line(both(n1, n2), DASHED, true), tag(p, mid(n1, n2).x, mid(n1, n2).y, "颈线")] : [];
-  }),
+  {
+    name: "headShoulders",
+    totalStep: 8,
+    ...base,
+    createPointFigures: (p) => {
+      const [, , n1, , n2] = p.coordinates;
+      const en = overlayLocale === "en";
+      const labels = en ? ["", "L Shoulder", "", "Head", "", "R Shoulder", ""] : ["", "左肩", "", "头", "", "右肩", ""];
+      const neck = n2 ? [line(both(n1, n2), DASHED, true), tag(p, mid(n1, n2).x, mid(n1, n2).y, en ? "Neckline" : "颈线")] : [];
+      return [...neck, ...(p.coordinates.length > 1 ? [line(p.coordinates)] : []), ...pointLabels(p, labels)];
+    },
+  },
   pattern("elliottImpulse", ["0", "(1)", "(2)", "(3)", "(4)", "(5)"]),
   pattern("elliottCorrection", ["0", "(A)", "(B)", "(C)"]),
   pattern("elliottTriangle", ["0", "(A)", "(B)", "(C)", "(D)", "(E)"]),
@@ -932,9 +946,9 @@ function position(name: string, long: boolean): Template {
         // the zones' outer edges, not drawn: they take a drag while the zones let one through to the chart
         line([{ x: x0, y: top }, { x: x0 + width, y: top }, { x: x0 + width, y: bottom }, { x: x0, y: bottom }, { x: x0, y: top }], { color: "transparent" }),
         line([{ x: x0, y: e.y }, { x: x0 + width, y: e.y }], { color: theme.text, size: 1 }),
-        tag(p, cx, t.y + (up ? -4 : 4), `目标 ${fmt(p.chart, pt.value ?? 0)} (${pct(entry, pt.value ?? 0).toFixed(2)}%)`, "center", up ? "bottom" : "top", theme.up),
-        tag(p, cx, s.y + (up ? 4 : -4), `止损 ${fmt(p.chart, ps.value ?? 0)} (${pct(entry, ps.value ?? 0).toFixed(2)}%)`, "center", up ? "top" : "bottom", theme.down),
-        tag(p, cx, e.y, `盈亏比 ${risk ? (reward / risk).toFixed(2) : "—"}`, "center", "middle", "#64748b"),
+        tag(p, cx, t.y + (up ? -4 : 4), `${overlayLocale === "en" ? "Target" : "目标"} ${fmt(p.chart, pt.value ?? 0)} (${pct(entry, pt.value ?? 0).toFixed(2)}%)`, "center", up ? "bottom" : "top", theme.up),
+        tag(p, cx, s.y + (up ? 4 : -4), `${overlayLocale === "en" ? "Stop" : "止损"} ${fmt(p.chart, ps.value ?? 0)} (${pct(entry, ps.value ?? 0).toFixed(2)}%)`, "center", up ? "top" : "bottom", theme.down),
+        tag(p, cx, e.y, `${overlayLocale === "en" ? "R/R" : "盈亏比"} ${risk ? (reward / risk).toFixed(2) : "—"}`, "center", "middle", "#64748b"),
       ];
     },
   };
@@ -968,6 +982,7 @@ const measure: Template[] = [
           volume: volumeBetween(p.chart.getDataList().map((d) => d.volume), ia, ib),
         },
         precisionOf(p.chart),
+        overlayLocale,
       );
       const cx = (a.x + b.x) / 2;
       const cy = (a.y + b.y) / 2;

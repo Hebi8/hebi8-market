@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { addSymbol, editWatchlist } from "@/app/actions";
 import { LOCALE_COOKIE, displayGroupName, type Locale } from "@/lib/i18n";
 import type { SearchContext } from "@/lib/search";
+import { wellKnown } from "@/lib/wellknown";
 import { IconHelp } from "./chart-icons";
 import { AccountPanel } from "./AccountPanel";
 import { startWebLogin } from "./GitHubLogin";
@@ -239,7 +240,9 @@ export function UiProvider({
     // adding keeps the search open for the next one, like TradingView's add-symbol dialog
     setBusy(true);
     setError(null);
-    const result = await addSymbol({ key: d.key, group: d.group, name: d.name !== d.key ? d.name : undefined, alias: d.query });
+    // Built-in dictionary symbols keep their canonical yaml name via addSymbol's fallback rather than writing a localized UI name
+    const saveName = wellKnown(d.key) ? undefined : d.name !== d.key ? d.name : undefined;
+    const result = await addSymbol({ key: d.key, group: d.group, name: saveName, alias: d.query });
     setBusy(false);
     if (!result.ok) {
       setError(result.error);
@@ -335,7 +338,7 @@ export function SearchTrigger() {
     <button
       type="button"
       onClick={() => openSearch()}
-      className="flex h-[26px] w-[26px] items-center justify-center rounded border border-line bg-bg text-xs text-muted hover:border-muted sm:w-full sm:max-w-[320px] sm:justify-start sm:gap-2 sm:px-2 sm:text-left"
+      className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded border border-line bg-bg text-xs text-muted hover:border-muted sm:w-full sm:max-w-[320px] sm:shrink sm:justify-start sm:gap-2 sm:px-2 sm:text-left"
       aria-label={locale === "en" ? "Search symbols (shortcut /)" : "搜索标的，快捷键 /"}
       title={locale === "en" ? "Search symbols · /" : "搜索标的 · /"}
     >
@@ -354,11 +357,18 @@ export function LocaleSwitcher() {
     <button
       type="button"
       onClick={() => setLocale(next)}
-      className="flex h-[26px] shrink-0 items-center justify-center rounded px-1.5 font-mono text-[11px] text-muted hover:bg-fg/[0.07] hover:text-fg"
+      className="flex h-[26px] shrink-0 items-center justify-center rounded px-1 font-mono text-[11px] text-muted hover:bg-fg/[0.07] hover:text-fg sm:px-1.5"
       aria-label={label}
       title={label}
     >
-      {locale === "zh" ? "EN" : "中文"}
+      {locale === "zh" ? (
+        "EN"
+      ) : (
+        <>
+          <span className="sm:hidden">中</span>
+          <span className="hidden sm:inline">中文</span>
+        </>
+      )}
     </button>
   );
 }
@@ -370,7 +380,7 @@ export function HelpButton() {
     <button
       type="button"
       onClick={() => openHelp()}
-      className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full text-muted hover:bg-fg/[0.07] hover:text-fg"
+      className="flex h-[26px] w-[22px] shrink-0 items-center justify-center rounded-full text-muted hover:bg-fg/[0.07] hover:text-fg sm:w-[26px]"
       aria-label={locale === "en" ? "Help & feedback (shortcut ?)" : "帮助与反馈，快捷键 ?"}
       title={locale === "en" ? "Help & feedback · ?" : "帮助与反馈 · ?"}
     >
@@ -414,7 +424,7 @@ export function Account({ user, enabled, owner = false }: { user: { login: strin
 
   if (!user) {
     return enabled ? (
-      <button type="button" onClick={login} className="btn">
+      <button type="button" onClick={login} className="btn max-sm:px-1.5 max-sm:text-[11px]">
         {locale === "en" ? "Sign in" : "登录"}
       </button>
     ) : null;

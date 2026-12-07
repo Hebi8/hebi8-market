@@ -76,24 +76,27 @@ export const defaultCheck = (key: string | null): AlertCheck => (key ? "price" :
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** The yaml's `cond` + `value`, checked; throws with a message that names what is wrong. */
-export function parseCondition(cond: unknown, value: unknown): AlertCondition {
-  if (!isAlertCond(cond)) throw new Error(`未知的条件「${String(cond)}」`);
+export function parseCondition(cond: unknown, value: unknown, locale: Locale = "zh"): AlertCondition {
+  const en = locale === "en";
+  if (!isAlertCond(cond)) throw new Error(en ? `Unknown condition "${String(cond)}"` : `未知的条件「${String(cond)}」`);
   switch (ALERT_CONDS[cond].value) {
     case "price": {
       const v = finite(value);
-      if (v === null) throw new Error(`${cond} 的 value 应是一个价格`);
+      if (v === null) throw new Error(en ? `${cond} requires a numeric price value` : `${cond} 的 value 应是一个价格`);
       return { cond, value: v } as AlertCondition;
     }
     case "channel": {
       const [a, b] = Array.isArray(value) && value.length === 2 ? value.map(finite) : [null, null];
-      if (a === null || b === null) throw new Error(`${cond} 的 value 应是 [低, 高]`);
+      if (a === null || b === null) throw new Error(en ? `${cond} requires a [low, high] pair` : `${cond} 的 value 应是 [低, 高]`);
       return { cond, value: [Math.min(a, b), Math.max(a, b)] } as AlertCondition;
     }
     case "move": {
       const m = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
       const pct = finite(m.pct);
       const bars = finite(m.bars);
-      if (pct === null || pct <= 0 || bars === null || bars < 1 || !Number.isInteger(bars)) throw new Error(`${cond} 的 value 应是 { pct: 正数, bars: 正整数 }`);
+      if (pct === null || pct <= 0 || bars === null || bars < 1 || !Number.isInteger(bars)) {
+        throw new Error(en ? `${cond} requires { pct: > 0, bars: positive integer }` : `${cond} 的 value 应是 { pct: 正数, bars: 正整数 }`);
+      }
       return { cond, value: { pct, bars } } as AlertCondition;
     }
   }

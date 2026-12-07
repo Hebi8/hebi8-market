@@ -1,5 +1,6 @@
 import type { IndicatorTemplate } from "klinecharts";
 import type { FormulaDef } from "@/lib/config";
+import type { Locale } from "@/lib/i18n";
 import { compile, evaluate, FormulaError, type CompileOptions, type Program, type RefSeries } from "./formula";
 
 const PREFIX = "F_";
@@ -10,16 +11,23 @@ export function newFormulaId(): string {
   return `f${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function describeError(err: unknown): string {
-  if (err instanceof FormulaError) return err.pos === undefined ? err.message : `${err.message}（第 ${err.pos + 1} 个字符）`;
+export function describeError(err: unknown, locale: Locale = "zh"): string {
+  if (err instanceof FormulaError) {
+    if (err.pos === undefined) return err.message;
+    return locale === "en" ? `${err.message} (char ${err.pos + 1})` : `${err.message}（第 ${err.pos + 1} 个字符）`;
+  }
   return err instanceof Error ? err.message : String(err);
 }
 
-export function compileFormula(source: string, opts: CompileOptions): { program: Program; error: null } | { program: null; error: string } {
+export function compileFormula(
+  source: string,
+  opts: CompileOptions,
+  locale: Locale = "zh",
+): { program: Program; error: null } | { program: null; error: string } {
   try {
-    return { program: compile(source, opts), error: null };
+    return { program: compile(source, { ...opts, locale }), error: null };
   } catch (err) {
-    return { program: null, error: describeError(err) };
+    return { program: null, error: describeError(err, locale) };
   }
 }
 
@@ -60,3 +68,16 @@ export const FORMULA_EXAMPLES: Omit<FormulaDef, "id">[] = [
   { label: "唐奇安通道", formula: "upper = highest(high, 20)\nlower = lowest(low, 20)", pane: "main" },
   { label: "趋势", formula: "close > sma(close, 40) and sma(close, 10) > sma(close, 40)", pane: "sub" },
 ];
+
+const FORMULA_EXAMPLE_LABELS_EN: Record<string, string> = {
+  均线乖离: "MA Deviation",
+  "双 EMA": "Dual EMA",
+  对基准比价: "Ratio to Benchmark",
+  唐奇安通道: "Donchian Channel",
+  趋势: "Trend",
+};
+
+export function formulaExamples(locale: Locale = "zh"): Omit<FormulaDef, "id">[] {
+  if (locale !== "en") return FORMULA_EXAMPLES;
+  return FORMULA_EXAMPLES.map((ex) => ({ ...ex, label: FORMULA_EXAMPLE_LABELS_EN[ex.label] ?? ex.label }));
+}

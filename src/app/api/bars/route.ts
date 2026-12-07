@@ -2,10 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { BarsResponse } from "@/lib/api-types";
 import { loadChart, synthNoData, type ChartData } from "@/lib/bars";
 import { findItem } from "@/lib/config";
+import { localeFromRequest } from "@/lib/i18n";
 import { nameOf } from "@/lib/names";
 import { pricePrecision } from "@/lib/stats";
 import { liveReader, symbolStatus } from "@/lib/quotes";
-import { calendarOfRow, getSymbol } from "@/lib/store";
+import { calendarOfRow, getSymbol, readDaily } from "@/lib/store";
 import { isSynthetic, parseKey } from "@/lib/symbols";
 import { synthName } from "@/lib/synth";
 import { SESSION_COOKIE } from "@/lib/github";
@@ -16,6 +17,7 @@ import { chartQuery } from "@/lib/chart-query";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const locale = localeFromRequest(request);
   // names, benchmarks and synthetic aliases come from the viewer's own yaml
   const { config, error } = readConfigSafe(resolveViewer(request.cookies.get(SESSION_COOKIE)?.value).dir);
   if (!config) return NextResponse.json({ error }, { status: 500 });
@@ -35,14 +37,16 @@ export async function GET(request: NextRequest) {
   }
   const { daily, weekends, bars, refs, yearOpens } = chart;
   if (daily.length === 0) {
-    const why = isSynthetic(key) ? synthNoData(key, config, (k) => getSymbol(k)?.syncError ?? null) : (row?.syncError ?? "暂无数据，等待同步");
+    const why = isSynthetic(key)
+      ? synthNoData(key, config, (k) => getSymbol(k)?.syncError ?? null, readDaily, locale)
+      : (row?.syncError ?? (locale === "en" ? "No data yet, waiting for sync" : "暂无数据，等待同步"));
     return NextResponse.json({ error: why }, { status: 404 });
   }
 
   const body: BarsResponse = {
     symbol: {
       key,
-      name: nameOf(config, key, row?.name),
+      name: nameOf(config, key, row?.name, locale),
       source: isSynthetic(key) ? "expr" : parseKey(key).source,
       ticker: isSynthetic(key) ? synthName(key) : parseKey(key).ticker,
       currency: row?.currency ?? null,

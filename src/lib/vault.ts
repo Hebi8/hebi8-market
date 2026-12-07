@@ -12,6 +12,7 @@ import path from "node:path";
 import { isAlias, isMap, isNode, isScalar, isSeq, parse, parseDocument, visit, type Alias, type Document, type Node, type YAMLMap, type YAMLSeq } from "yaml";
 import type { FibTemplate } from "@/components/fib";
 import { ConfigError, INSTANCE_KEYS, isLogin, normalizeConfig, normalizeUserConfig, resolveKey, writtenGroupName, type Config } from "./config";
+import type { Locale } from "./i18n";
 import { fileKey, hash6, isValidKey, type Timeframe } from "./symbols";
 import { applyOp, groupNames, opError, type WatchlistOp } from "./watchlist";
 import { isWeekId } from "./week";
@@ -471,11 +472,11 @@ function readGroups(doc: Document, groups: YAMLSeq, aliases: Record<string, stri
  * gets the name it is shown with written down, so the next edit finds the same group. Throws what
  * `opError` says.
  */
-export function editGroups(doc: Document, op: WatchlistOp, aliases: Record<string, string>): void {
+export function editGroups(doc: Document, op: WatchlistOp, aliases: Record<string, string>, locale: Locale = "zh"): void {
   const plan = () => {
     const seq = ownGroups(doc);
     const groups = readGroups(doc, seq, aliases);
-    const error = opError(groups, op);
+    const error = opError(groups, op, locale);
     if (error) throw new Error(error);
     const next = applyOp(groups, op);
     const old = next.map((g) => groups.findIndex((o) => o.node === g.node && g.node !== undefined));
@@ -609,6 +610,12 @@ export function listNotes(dir: string): { key: string; body: string }[] {
 // ---------------------------------------------------------------------------- journal
 
 export const JOURNAL_TEMPLATE = "## 市场\n\n\n## 持仓与自选\n\n\n## 变动\n\n\n## 下周看什么\n\n";
+
+const JOURNAL_TEMPLATE_EN = "## Market\n\n\n## Holdings & Watchlist\n\n\n## Changes\n\n\n## Next Week\n\n";
+
+export function journalTemplate(locale: Locale = "zh"): string {
+  return locale === "en" ? JOURNAL_TEMPLATE_EN : JOURNAL_TEMPLATE;
+}
 
 const journalPath = (dir: string, week: string) => {
   if (!isWeekId(week)) throw new Error(`无效的周「${week}」`);

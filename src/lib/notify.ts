@@ -13,6 +13,7 @@ import { publicPost } from "./public-address";
 import { publicUrl } from "./app-info";
 import { callBot } from "./bot-api";
 import { fmtPrice } from "./format";
+import type { Locale } from "./i18n";
 import { sendPush, vapidKeys, type PushDevice, type PushPayload } from "./push";
 import { readJson, secretsDir, writeJson } from "./secrets";
 import { TF_LABELS, type Timeframe } from "./symbols";
@@ -71,19 +72,20 @@ const obj = (v: unknown): Record<string, unknown> | null =>
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : null);
 
 /** `telegram.api` as written: one address, a list, or nothing for Telegram's own. */
-function botApis(value: unknown): string[] {
+function botApis(value: unknown, locale: Locale = "zh"): string[] {
   const list = Array.isArray(value) ? value : value ? [value] : [];
-  return list.length ? list.map((v) => httpUrl(str(v) ?? "", "telegram.api")) : [TELEGRAM_API];
+  return list.length ? list.map((v) => httpUrl(str(v) ?? "", "telegram.api", locale)) : [TELEGRAM_API];
 }
 
-export function httpUrl(value: string, where: string): string {
+export function httpUrl(value: string, where: string, locale: Locale = "zh"): string {
+  const en = locale === "en";
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`${where} 不是有效的地址`);
+    throw new Error(en ? `${where} is not a valid URL` : `${where} 不是有效的地址`);
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(`${where} 只支持 http 或 https`);
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(en ? `${where} must use http or https` : `${where} 只支持 http 或 https`);
   return value.replace(/\/+$/, "");
 }
 
@@ -126,20 +128,20 @@ export interface BotSummary {
  * The owner sets the instance's bot from the page (§2.5): only the `telegram` section changes, every
  * other field of the hand-written file stays as it was. `token: null` removes the section.
  */
-export function setInstanceBot(token: string | null): void {
-  const raw = readNotifyFile();
+export function setInstanceBot(token: string | null, locale: Locale = "zh"): void {
+  const raw = readNotifyFile(locale);
   if (token) raw.telegram = { ...obj(raw.telegram), token };
   else delete raw.telegram;
   writeJson(NOTIFY_FILE, raw);
 }
 
 /** The Bot APIs a new token is checked against: the file's `telegram.api`, else Telegram's. */
-export function instanceBotApis(): string[] {
-  return botApis(obj(readNotifyFile().telegram)?.api);
+export function instanceBotApis(locale: Locale = "zh"): string[] {
+  return botApis(obj(readNotifyFile(locale).telegram)?.api, locale);
 }
 
 /** notify.json as written; a file that is not a JSON object is not overwritten. */
-function readNotifyFile(): Record<string, unknown> {
+function readNotifyFile(locale: Locale = "zh"): Record<string, unknown> {
   let text: string;
   try {
     text = fs.readFileSync(path.join(secretsDir(), NOTIFY_FILE), "utf8");
@@ -153,7 +155,7 @@ function readNotifyFile(): Record<string, unknown> {
     raw = null;
   }
   const root = obj(raw);
-  if (!root) throw new Error("notify.json 不是有效的 JSON 对象，先手动修好它");
+  if (!root) throw new Error(locale === "en" ? "notify.json is not a valid JSON object; please fix it manually first" : "notify.json 不是有效的 JSON 对象，先手动修好它");
   return root;
 }
 

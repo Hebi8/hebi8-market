@@ -102,11 +102,13 @@ export default async function PrivacyPage() {
           </ul>
         </Section>
 
-        <Section title="Data you save">
+        <Section title="What you save">
           <p>
-            Once signed in, your watchlist, chart drawings, notes, review journals, and alerts are stored in your own directory on the server. Other users cannot see them, but they are plain files on the server and technically readable by the operator. Do not store sensitive secrets there.
+            On a shared instance (where <code className="text-fg">owner</code> is configured), visitors who are not signed in can view the operator&apos;s root watchlist and charts read-only. Once you sign in as another user, your own watchlist, chart drawings, notes, review journals, and alerts are stored in a separate directory on the server — not visible to visitors or other users, though as plain files on the server they are technically readable by the operator. On a single-user instance (without <code className="text-fg">owner</code>), there is no login isolation and anyone who can reach the instance shares the same root vault. Do not store sensitive secrets there.
           </p>
-          <p>If you configure notifications, the server stores your Telegram chat ID or webhook URL solely to deliver the alerts you set up.</p>
+          <p>
+            If you configure notifications, the server stores your Telegram chat ID, webhook URL, or Web Push subscription (endpoint URL, encryption keys, device label, and added timestamp) solely to deliver the alerts you set up.
+          </p>
           <p>
             If you generate personal tokens for agents in Settings, the server stores only the token hash along with your label, permission level, creation date, and last-used date; the plaintext token is shown only once at creation. Anyone holding a token can read your saved data as you (and modify it with write tokens), so share tokens only with tools you trust and revoke them in Settings when no longer needed.
           </p>
@@ -114,13 +116,13 @@ export default async function PrivacyPage() {
 
         <Section title="Importing from TradingView">
           <p>
-            When importing drawings from TradingView layouts in Settings, the <code className="text-fg">sessionid</code> and <code className="text-fg">sessionid_sign</code> cookies you paste are sent only with the &quot;Fetch layouts&quot; and &quot;Import&quot; requests and forwarded to tradingview.com. They are never saved, logged, or included in error messages. Imported watchlists and drawings are stored in your directory just like items you create directly.
+            When importing drawings from TradingView layouts in Settings, the <code className="text-fg">sessionid</code> and <code className="text-fg">sessionid_sign</code> cookies you paste are sent only with the &quot;Fetch layouts&quot; and &quot;Fetch drawings&quot; requests (forwarded to tradingview.com to list layouts and preview drawings, even if you cancel before importing) — not with the final import confirmation. They are never saved, logged, or included in error messages. Imported watchlists and drawings are stored in your directory just like items you create directly.
           </p>
         </Section>
 
         <Section title="Feedback">
           <p>
-            Feedback submitted from the app becomes a public issue in the GitHub repository visible to everyone. Alongside what you write, it attaches the current page context, user agent, recent frontend errors, and app version.
+            Feedback submitted from the app becomes a public issue in the GitHub repository visible to everyone. When &quot;Include page info&quot; is checked (on by default, optional), it also attaches the current page context, user agent, recent frontend errors, and app version.
           </p>
         </Section>
 
@@ -218,9 +220,9 @@ export default async function PrivacyPage() {
 
       <Section title="你保存的内容">
         <p>
-          登录后，你的自选、画线、笔记、日志和告警会保存在服务器上属于你的目录里。其他用户看不到它们，但这些是服务器上的普通文件，运营者在技术上可以读取。请不要在里面写敏感信息。
+          在共用实例（配置了 <code className="text-fg">owner</code>）上，未登录访客可只读浏览运营者的根列表与图表；其他用户登录后，各自的自选、画线、笔记、日志和告警保存在服务器上独立的目录里，对访客和其他用户不可见，但作为服务器上的普通文件，运营者在技术上可以读取。未设置 <code className="text-fg">owner</code> 的单用户实例没有登录隔离，能访问实例的人共用同一个根目录。请不要在里面写敏感信息。
         </p>
-        <p>如果你设置了通知，服务器会保存你的 Telegram 会话 ID 或 webhook 地址，只用来发送你设置的告警。</p>
+        <p>如果你设置了通知，服务器会保存你的 Telegram 会话 ID、webhook 地址，或网页推送订阅（推送端点、加密密钥、设备标签与添加时间），只用来发送你设置的告警。</p>
         <p>
           如果你在「设置」里生成了给 agent 用的令牌，服务器只保存它的哈希，以及你起的名字、权限、创建和最后使用的日期；令牌本身只在生成时显示一次。拿着令牌的程序能以你的身份读取你保存的内容，可写的令牌还能修改，所以只交给你信任的程序，不用了就在「设置」里吊销。
         </p>
@@ -228,13 +230,13 @@ export default async function PrivacyPage() {
 
       <Section title="从 TradingView 导入">
         <p>
-          在「设置」里从 TradingView 布局导入画线时，你填的 sessionid 和 sessionid_sign 两个 Cookie 只随「获取布局」和「取画线」这两次请求发到服务器，由服务器转发给 tradingview.com 列出你的布局、取画线，不保存、不写日志，也不出现在错误信息里。导入的自选和画线和你自己加的一样，存在你的目录里。
+          在「设置」里从 TradingView 布局导入画线时，你填的 sessionid 和 sessionid_sign 两个 Cookie 只随「获取布局」和「取画线」这两次请求发到服务器（即便随后取消导入，取画线预览时也已发送），由服务器转发给 tradingview.com 列出你的布局、取画线，不保存、不写日志，也不出现在错误信息里；最后确认导入只提交画线和分组。导入的自选和画线和你自己加的一样，存在你的目录里。
         </p>
       </Section>
 
       <Section title="反馈">
         <p>
-          通过应用提交的反馈会成为公开 GitHub 仓库里的 issue，任何人都能看到。除了你写的内容，还会附上当前页面信息、浏览器标识、最近的前端报错和应用版本。
+          通过应用提交的反馈会成为公开 GitHub 仓库里的 issue，任何人都能看到。勾选「附带页面信息」（默认开启，可取消勾选）时，还会附上当前页面信息、浏览器标识、最近的前端报错和应用版本。
         </p>
       </Section>
 

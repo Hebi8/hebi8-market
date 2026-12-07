@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { displayGroupName, type Locale } from "@/lib/i18n";
+import { displayGroupName, groupChoiceLabel, type Locale } from "@/lib/i18n";
 import { analyzeExpression, directKey, insertText, isCJK, isExpression, localSearch, logoUrl, mergeResults, sameSpread, suggestGroup, typeLabel, type SearchContext, type SearchResult } from "@/lib/search";
 import { isSynthetic, tickerOf } from "@/lib/symbols";
 import { synthOperand } from "@/lib/synth";
@@ -332,7 +332,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
   const operators = OPERATORS[locale];
   const chosenGroupLabel = (r: SearchResult) => {
     const g = chosenGroup(r);
-    return g === NEW_GROUP ? (en ? "New group" : "新分组") : displayGroupName(g, locale);
+    return g === NEW_GROUP ? (en ? "New group" : "新分组") : groupChoiceLabel(g, ctx.groups, locale);
   };
 
   return (
@@ -485,7 +485,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                             aria-pressed={on}
                             className={`h-[22px] rounded-full border px-2 text-[11px] ${on ? "border-fg bg-fg text-bg" : "border-line text-muted hover:border-muted"}`}
                           >
-                            {g === NEW_GROUP ? (en ? "New group…" : "新建分组…") : displayGroupName(g, locale)}
+                            {g === NEW_GROUP ? (en ? "New group…" : "新建分组…") : groupChoiceLabel(g, ctx.groups, locale)}
                           </button>
                         );
                       })
