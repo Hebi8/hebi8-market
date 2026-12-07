@@ -6,10 +6,11 @@ import { ErrorCapture } from "@/components/ErrorCapture";
 import { ServiceWorker } from "@/components/ServiceWorker";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
-import { Account, HelpButton, SearchTrigger, UiProvider } from "@/components/UiProvider";
+import { Account, HelpButton, LocaleSwitcher, SearchTrigger, UiProvider } from "@/components/UiProvider";
 import { githubClientId, publicUrl } from "@/lib/app-info";
-import { BRAND, DESCRIPTION, SLOGAN, TAGLINE } from "@/lib/brand";
+import { BRAND, DESCRIPTION, brandSlogan, brandTagline } from "@/lib/brand";
 import { webLoginClient } from "@/lib/github";
+import { getLocale } from "@/lib/i18n-server";
 import type { SearchContext } from "@/lib/search";
 import { searchContextFor } from "@/lib/search-context";
 import { readConfigSafe } from "@/lib/vault";
@@ -34,6 +35,7 @@ export function generateMetadata(): Metadata {
 }
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const locale = await getLocale();
   let updown = "green-up";
   let searchCtx: SearchContext = { watchlist: [], aliases: {}, groups: [] };
   let viewer: Viewer | null = null;
@@ -41,14 +43,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     viewer = await getViewer();
     const config = readConfigSafe(viewer.dir).config;
     updown = config?.updown ?? "green-up";
-    searchCtx = searchContextFor(config);
+    searchCtx = searchContextFor(config, locale);
   } catch {
     // a broken vault is reported by the page itself
   }
-  // 登录 is a redirect to github.com where this origin has the web login, else the device flow's drawer
+  // Sign-in redirects to github.com where this origin has web login, else opens the device-flow drawer
   const webLogin = Boolean(webLoginClient(await headers()));
   return (
-    <html lang="zh-CN" data-updown={updown === "red-up" ? "red-up" : undefined}>
+    <html lang={locale === "en" ? "en" : "zh-CN"} data-updown={updown === "red-up" ? "red-up" : undefined}>
       <head>
         {/* VibeCafé's pageview counter (/privacy says what it sends). The key is a browser id that only works from the public origin. */}
         <script defer src="https://vibecafe.ai/telemetry/v1.js" data-vc-product-id="cmv68559h000106maupvumst4" data-vc-auth-key="vc_web_zGKqr86FCcDKfYnZCpjtBXwHPUUmTbVoWT7-vSh_NX4" />
@@ -56,29 +58,30 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body className="flex min-h-screen flex-col font-sans antialiased">
         <ErrorCapture />
         <ServiceWorker />
-        <UiProvider ctx={searchCtx} readOnly={!viewer?.canWrite} webLogin={webLogin}>
+        <UiProvider locale={locale} ctx={searchCtx} readOnly={!viewer?.canWrite} webLogin={webLogin}>
           <SiteHeader>
-            <Link href="/" className="flex shrink-0 items-baseline gap-3" title={TAGLINE}>
-              <span className="font-mono text-sm tracking-tight">{BRAND}</span>
-              <span className="hidden text-[11px] text-muted lg:inline">{SLOGAN}</span>
+            <Link href="/" className="flex shrink-0 items-baseline gap-3" title={brandTagline(locale)}>
+              <span className="font-mono text-xs tracking-tight sm:text-sm">{BRAND}</span>
+              <span className="hidden text-[11px] text-muted lg:inline">{brandSlogan(locale)}</span>
             </Link>
-            <div className="flex min-w-0 flex-1 justify-center">
+            <div className="flex min-w-0 flex-1 justify-end sm:justify-center">
               <SearchTrigger />
             </div>
-            <nav className="flex shrink-0 items-center gap-3 text-xs text-muted sm:gap-4">
-              <Link href="/" className="hover:text-fg">
-                总览
+            <nav className="flex shrink-0 items-center gap-2 text-xs text-muted sm:gap-4">
+              <Link href="/" className="hidden hover:text-fg sm:inline">
+                {locale === "en" ? "Overview" : "总览"}
               </Link>
               <Link href="/review" className="hover:text-fg">
-                复盘
+                {locale === "en" ? "Review" : "复盘"}
               </Link>
               <Link href="/settings" className="hover:text-fg">
-                设置
+                {locale === "en" ? "Settings" : "设置"}
               </Link>
-              <ChangelogLink />
+              <ChangelogLink className="hidden sm:inline" />
               {viewer?.shared && (
                 <Account user={viewer.login ? { login: viewer.login, avatarUrl: viewer.avatarUrl ?? "" } : null} enabled={Boolean(githubClientId())} owner={viewer.isOwner} />
               )}
+              <LocaleSwitcher />
               <HelpButton />
             </nav>
           </SiteHeader>

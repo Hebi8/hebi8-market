@@ -4,6 +4,7 @@ import { ConfigErrorView } from "@/components/ConfigErrorView";
 import { Overview, type OverviewData, type OverviewRow } from "@/components/Overview";
 import { compileFormula } from "@/indicators/formula-indicators";
 import { alertBadges, alertViews } from "@/lib/alert-view";
+import { getLocale } from "@/lib/i18n-server";
 import { benchLabel, nameOf } from "@/lib/names";
 import { overviewStats } from "@/lib/quotes";
 import { hasBars, listSymbols, maxSyncedAt } from "@/lib/store";
@@ -18,9 +19,9 @@ export const metadata: Metadata = { alternates: { canonical: "/" } };
 const daysAgo = (ms: number) => Math.floor((Date.now() - ms) / 86400000);
 
 export default async function Home() {
-  const viewer = await getViewer();
+  const [viewer, locale] = await Promise.all([getViewer(), getLocale()]);
   const { config, error } = readConfigSafe(viewer.dir);
-  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} />;
+  if (!config) return <ConfigErrorView error={error} vaultPath={viewer.dir} locale={locale} />;
 
   const symbols = listSymbols();
   // rows whose price comes from a quote show it, with their changes on today's live bar
@@ -28,7 +29,7 @@ export default async function Home() {
   const firstRun = !hasBars();
   if (firstRun) void syncAll().catch(() => undefined);
   // alerts are personal like notes: a visitor sees none
-  const badges = viewer.canWrite ? alertBadges(viewer.vault, config) : {};
+  const badges = viewer.canWrite ? alertBadges(viewer.vault, config, new Date(), locale) : {};
   const columns: OverviewColumn[] = config.columns.map((c) => ({
     ...c,
     error: compileFormula(c.formula, { aliases: config.aliases }).error,
@@ -41,13 +42,13 @@ export default async function Home() {
       const itemStats = stats[item.key]?.stats ?? null;
       return {
         key: item.key,
-        name: nameOf(config, item.key, row?.name),
+        name: nameOf(config, item.key, row?.name, locale),
         yamlName: item.name,
         ticker: tickerOf(item.key),
         source: isSynthetic(item.key) ? "expr" : parseKey(item.key).source,
         currency: row?.currency ?? null,
         bench: item.bench,
-        benchLabel: item.bench ? benchLabel(config, item.bench, symbols[item.bench]?.name) : null,
+        benchLabel: item.bench ? benchLabel(config, item.bench, symbols[item.bench]?.name, locale) : null,
         stats: itemStats,
         columns: Object.fromEntries(
           config.columns.map((c) => {
@@ -63,13 +64,19 @@ export default async function Home() {
   }));
 
   const journal = viewer.shared && !viewer.login ? undefined : listJournals(viewer.dir)[0];
-  const notices = config.ignored.length ? [`hebi8.yaml 里的 ${config.ignored.join("、")} 是实例设置，只有 ${viewer.owner} 的 vault 里写的生效，这里忽略`] : [];
+  const notices = config.ignored.length
+    ? [
+        locale === "en"
+          ? `Instance settings (${config.ignored.join(", ")}) in hebi8.yaml only apply in ${viewer.owner}'s vault and are ignored here.`
+          : `hebi8.yaml 里的 ${config.ignored.join("、")} 是实例设置，只有 ${viewer.owner} 的 vault 里写的生效，这里忽略`,
+      ]
+    : [];
   const data: OverviewData = {
     groups,
     periods: config.periods,
     columns,
     updown: config.updown,
-    alerts: viewer.canWrite ? alertViews(viewer.vault, config, symbols) : [],
+    alerts: viewer.canWrite ? alertViews(viewer.vault, config, symbols, locale) : [],
     aliases: config.aliases,
     lastReviewDays: journal ? daysAgo(journal.mtimeMs) : null,
     lastSync: maxSyncedAt(),

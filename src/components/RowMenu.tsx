@@ -1,11 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { displayGroupName } from "@/lib/i18n";
+import { useLocale } from "./UiProvider";
 import { useMenu, type MenuAnchor } from "./use-menu";
 
 export interface RowMenuProps {
   at: MenuAnchor;
-  /** A visitor: only 打开, plus a way to log in and keep a list of their own */
+  /** A visitor: only Open, plus a way to log in and keep a list of their own */
   readOnly: boolean;
   onLogin: () => void;
   name: string;
@@ -26,6 +28,8 @@ type View = "root" | "move" | "rename" | "bench" | "newGroup";
 
 /** The「⋯」menu of an overview row; also opened by right-clicking the row, at the pointer. */
 export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel, onOpen, onMove, onRename, onBench, onRemove, onAddAlert, onClose }: RowMenuProps) {
+  const locale = useLocale();
+  const en = locale === "en";
   const ref = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>("root");
   const [text, setText] = useState("");
@@ -51,10 +55,10 @@ export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel
       {hint && <span className="text-[11px] text-muted">{hint}</span>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => setView("root")} className="btn">
-          返回
+          {en ? "Back" : "返回"}
         </button>
         <button type="submit" className="btn btn-primary">
-          确定
+          {en ? "Save" : "确定"}
         </button>
       </div>
     </form>
@@ -64,7 +68,7 @@ export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel
     <div
       ref={ref}
       role="menu"
-      aria-label={`${name} 的操作`}
+      aria-label={en ? `Actions for ${name}` : `${name} 的操作`}
       className="menu fixed"
       style={{ right: "auto" }}
       onClick={(e) => e.stopPropagation()}
@@ -75,46 +79,49 @@ export function RowMenu({ at, readOnly, onLogin, name, group, groups, benchLabel
     >
       {view === "root" && readOnly && (
         <>
-          {item("打开", onOpen)}
-          {item("登录后整理自己的列表", onLogin, "text-muted")}
+          {item(en ? "Open" : "打开", onOpen)}
+          {item(en ? "Sign in to manage your own list" : "登录后整理自己的列表", onLogin, "text-muted")}
         </>
       )}
       {view === "root" && !readOnly && (
         <>
-          {item("打开", onOpen)}
-          {item("移到分组 ▸", () => setView("move"))}
-          {item("改名…", () => {
+          {item(en ? "Open" : "打开", onOpen)}
+          {item(en ? "Move to group ▸" : "移到分组 ▸", () => setView("move"))}
+          {item(en ? "Rename…" : "改名…", () => {
             setText(name);
             setView("rename");
           })}
-          {item(benchLabel ? `设基准（${benchLabel}）…` : "设基准…", () => {
-            setText(benchLabel ?? "");
-            setView("bench");
-          })}
-          {item("添加警报…", onAddAlert)}
-          {item("移除", onRemove, "text-down")}
+          {item(
+            benchLabel ? (en ? `Set benchmark (${benchLabel})…` : `设基准（${benchLabel}）…`) : en ? "Set benchmark…" : "设基准…",
+            () => {
+              setText(benchLabel ?? "");
+              setView("bench");
+            },
+          )}
+          {item(en ? "Add alert…" : "添加警报…", onAddAlert)}
+          {item(en ? "Remove" : "移除", onRemove, "text-down")}
         </>
       )}
       {view === "move" && (
         <>
-          <div className="px-2 pt-1.5 pb-1 text-[11px] text-muted">移到分组</div>
+          <div className="px-2 pt-1.5 pb-1 text-[11px] text-muted">{en ? "Move to group" : "移到分组"}</div>
           {groups
             .filter((g) => g !== group)
             .map((g) => (
               <button key={g} role="menuitem" onClick={() => onMove(g)} className="menu-item">
-                {g}
+                {displayGroupName(g, locale)}
               </button>
             ))}
-          {item("新建分组…", () => {
+          {item(en ? "New group…" : "新建分组…", () => {
             setText("");
             setView("newGroup");
           })}
-          {item("返回", () => setView("root"), "text-muted")}
+          {item(en ? "Back" : "返回", () => setView("root"), "text-muted")}
         </>
       )}
-      {view === "newGroup" && form("新分组名", "例如 观察", (v) => v && onMove(v))}
-      {view === "rename" && form("显示名称", "留空用数据源名称", (v) => onRename(v))}
-      {view === "bench" && form("基准：别名或 key", "SPY / yahoo:^HSI", (v) => onBench(v || null), "留空则清除基准")}
+      {view === "newGroup" && form(en ? "New group name" : "新分组名", en ? "e.g. Watch" : "例如 观察", (v) => v && onMove(v))}
+      {view === "rename" && form(en ? "Display name" : "显示名称", en ? "Leave blank for default" : "留空用数据源名称", (v) => onRename(v))}
+      {view === "bench" && form(en ? "Benchmark: alias or key" : "基准：别名或 key", "SPY / yahoo:^HSI", (v) => onBench(v || null), en ? "Leave blank to clear" : "留空则清除基准")}
     </div>
   );
 }

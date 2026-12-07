@@ -5,6 +5,7 @@
  * separately, like a TradingView spread. Trading days follow the first operand, the rest are
  * forward-filled.
  */
+import type { Locale } from "./i18n";
 import { align, type Bar } from "./series";
 import { isSynthetic, isValidKey, parseKey } from "./symbols";
 
@@ -38,7 +39,7 @@ const NUMBER = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i;
  * word character follows it (`0700.HK`); `^` starts an operand where one is expected (`^GSPC/^DJI`)
  * and is a power after one (`SPY^2`); `-` is always an operator, so `yahoo:BRK-B` needs quotes.
  */
-export function lexSynth(src: string): SynthToken[] {
+export function lexSynth(src: string, locale: Locale = "zh"): SynthToken[] {
   const tokens: SynthToken[] = [];
   const operandNext = () => {
     const last = tokens.at(-1);
@@ -54,7 +55,7 @@ export function lexSynth(src: string): SynthToken[] {
     if (ch === '"') {
       const end = src.indexOf('"', i + 1);
       if (end < 0) {
-        tokens.push({ type: "bad", text: src.slice(i), message: "引号没有闭合", start: i, end: src.length });
+        tokens.push({ type: "bad", text: src.slice(i), message: locale === "en" ? "Unclosed quote" : "引号没有闭合", start: i, end: src.length });
         break;
       }
       tokens.push({ type: "ref", text: src.slice(i + 1, end), quoted: true, start: i, end: end + 1 });
@@ -77,7 +78,7 @@ export function lexSynth(src: string): SynthToken[] {
       tokens.push({ type: "op", text: ch, start: i, end: i + 1 });
       i++;
     } else {
-      tokens.push({ type: "bad", text: ch, message: `无法识别的字符「${ch}」`, start: i, end: i + 1 });
+      tokens.push({ type: "bad", text: ch, message: locale === "en" ? `Unrecognized character "${ch}"` : `无法识别的字符「${ch}」`, start: i, end: i + 1 });
       i++;
     }
   }
@@ -116,8 +117,8 @@ export const synthOperand = (key: string, aliases: Record<string, string>) => (W
  * spaces. They are parsed as they are first, so `1 2` is an error rather than `12`; throws like
  * `parseSynth`.
  */
-export function writeSynth(tokens: SynthToken[], keyOf: (t: RefToken) => string, aliases: Record<string, string>): string {
-  parseTokens(tokens, keyOf);
+export function writeSynth(tokens: SynthToken[], keyOf: (t: RefToken) => string, aliases: Record<string, string>, locale: Locale = "zh"): string {
+  parseTokens(tokens, keyOf, locale);
   return `=${tokens.map((t) => (t.type === "ref" ? synthOperand(keyOf(t), aliases) : t.text)).join("")}`;
 }
 
@@ -152,7 +153,10 @@ export function synthName(key: string): string {
 
 class Parser {
   private i = 0;
-  constructor(private readonly tokens: Token[]) {}
+  constructor(
+    private readonly tokens: Token[],
+    private readonly locale: Locale = "zh",
+  ) {}
 
   private op(...values: string[]): string | null {
     const t = this.tokens[this.i];
@@ -161,7 +165,7 @@ class Parser {
 
   parse(): Node {
     const node = this.expr();
-    if (this.i < this.tokens.length) throw new Error("表达式多了内容");
+    if (this.i < this.tokens.length) throw new Error(this.locale === "en" ? "Unexpected trailing input in expression" : "表达式多了内容");
     return node;
   }
 
@@ -198,16 +202,16 @@ class Parser {
 
   private primary(): Node {
     const t = this.tokens[this.i++];
-    if (!t) throw new Error("表达式不完整");
+    if (!t) throw new Error(this.locale === "en" ? "Incomplete expression" : "表达式不完整");
     if (t.type === "num") return { kind: "num", value: t.value };
     if (t.type === "sym") return { kind: "sym", key: t.key };
     if (t.value === "(") {
       const inner = this.expr();
-      if (!this.op(")")) throw new Error("缺少「)」");
+      if (!this.op(")")) throw new Error(this.locale === "en" ? 'Missing ")"' : "缺少「)」");
       this.i++;
       return inner;
     }
-    throw new Error(`这里不应出现「${t.value}」`);
+    throw new Error(this.locale === "en" ? `Unexpected "${t.value}"` : `这里不应出现「${t.value}」`);
   }
 }
 
@@ -216,11 +220,11 @@ export function parseSynth(expr: string, aliases: Record<string, string>): Synth
   return parseTokens(lexSynth(expr), (t) => refKey(t, aliases));
 }
 
-function parseTokens(lexed: SynthToken[], keyOf: (t: RefToken) => string): Synth {
+function parseTokens(lexed: SynthToken[], keyOf: (t: RefToken) => string, locale: Locale = "zh"): Synth {
   const tokens = tokenize(lexed, keyOf);
   const keys = [...new Set(tokens.flatMap((t) => (t.type === "sym" ? [t.key] : [])))];
-  if (keys.length === 0) throw new Error("合成表达式至少要引用一个标的");
-  return { keys, node: new Parser(tokens).parse() };
+  if (keys.length === 0) throw new Error(locale === "en" ? "Spread expression must reference at least one symbol" : "合成表达式至少要引用一个标的");
+  return { keys, node: new Parser(tokens, locale).parse() };
 }
 
 const BIN: Record<Op, (a: number, b: number) => number> = {

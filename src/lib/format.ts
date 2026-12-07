@@ -1,4 +1,5 @@
 import type { ColumnFormat } from "./columns";
+import type { Locale } from "./i18n";
 import type { QuoteSession } from "./sources/types";
 import { pricePrecision } from "./stats";
 
@@ -52,19 +53,33 @@ export function fmtDate(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toISOString().slice(0, 10);
 }
 
-/** 「3 分钟前同步」; `what` is what happened then (empty for just 「3 分钟前」). */
-export function fmtAgo(ms: number | null, what = "同步"): string {
-  if (!ms) return `从未${what}`;
+/** Relative timestamp with an optional action label (empty for just "3m ago" / "3 分钟前"). */
+export function fmtAgo(ms: number | null, what?: string, locale: Locale = "zh"): string {
+  const action = what ?? (locale === "en" ? "synced" : "同步");
+  if (locale === "en") {
+    if (!ms) return action ? `never ${action}` : "never";
+    const minutes = Math.round((Date.now() - ms) / 60000);
+    const hours = Math.round(minutes / 60);
+    const rel = minutes < 1 ? "just now" : minutes < 60 ? `${minutes}m ago` : hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
+    return action ? `${action} ${rel}` : rel;
+  }
+  if (!ms) return `从未${action}`;
   const minutes = Math.round((Date.now() - ms) / 60000);
-  if (minutes < 1) return `刚刚${what}`;
-  if (minutes < 60) return `${minutes} 分钟前${what}`;
+  if (minutes < 1) return `刚刚${action}`;
+  if (minutes < 60) return `${minutes} 分钟前${action}`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} 小时前${what}`;
-  return `${Math.round(hours / 24)} 天前${what}`;
+  if (hours < 48) return `${hours} 小时前${action}`;
+  return `${Math.round(hours / 24)} 天前${action}`;
 }
 
 /** A quote's session, in the chart's status strip and next to the overview's price */
 export const SESSION_LABELS: Record<QuoteSession, string> = { open: "盘中", pre: "盘前", post: "盘后", closed: "休市", always: "24h" };
+
+const SESSION_LABELS_EN: Record<QuoteSession, string> = { open: "Open", pre: "Pre", post: "Post", closed: "Closed", always: "24h" };
+
+export function sessionLabel(session: QuoteSession, locale: Locale = "zh"): string {
+  return locale === "en" ? SESSION_LABELS_EN[session] : SESSION_LABELS[session];
+}
 
 /** Tailwind text color for a signed change. */
 export function changeColor(value: number | null | undefined): string {

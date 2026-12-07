@@ -11,10 +11,11 @@
  * Every URL and every rule here was opened and read before it went in (2026-10-11). Add one the
  * same way: a page that 404s, lands on a search or redirects to a home page does not belong.
  */
+import type { Locale } from "./i18n";
 import type { SourceProfile } from "./sources/types";
 
 export interface ProfileLink {
-  /** What the page is, in Chinese */
+  /** Human-readable link label in the requested locale */
   label: string;
   url: string;
 }
@@ -189,28 +190,98 @@ function quotePage(source: string, ticker: string): ProfileLink[] {
   return pair ? [{ label: "Binance 交易页", url: `https://www.binance.com/zh-CN/trade/${pair[1]}_${pair[2]}` }] : [];
 }
 
+const EN_LINK_LABELS: Record<string, string> = {
+  官网: "Website",
+  基金官网: "Fund Website",
+  "SEC EDGAR 公告": "SEC EDGAR Filings",
+  "港交所 · 行情与公告": "HKEX · Quote & Filings",
+  "港交所 · ETF 资料": "HKEX · ETF Profile",
+  "上交所 · 公司公告": "SSE · Announcements",
+  "深交所 · 公司资料与公告": "SZSE · Profile & Filings",
+  "Vanguard 产品页": "Vanguard Product Page",
+  "Invesco 产品页": "Invesco Product Page",
+  "Schwab 产品页": "Schwab Product Page",
+  "ARK 产品页": "ARK Product Page",
+  "Global X 产品页": "Global X Product Page",
+  "道富 SPDR": "State Street SPDR",
+  "iShares 安硕": "iShares",
+  恒生投资管理: "Hang Seng Investment",
+  南方东英: "CSOP Asset Management",
+  "华夏基金（香港）": "ChinaAMC (HK)",
+  "iShares 安硕（香港）": "iShares (HK)",
+  华夏基金: "ChinaAMC",
+  南方基金: "China Southern Asset",
+  易方达基金: "E Fund",
+  嘉实基金: "Harvest Fund",
+  华安基金: "HuaAn Funds",
+  华泰柏瑞基金: "Huatai-PineBridge",
+  "野村 NEXT FUNDS": "Nomura NEXT FUNDS",
+  "美国财政部 · 每日国债收益率": "US Treasury · Daily Yield Curve",
+  "FRED · 2 年期美债收益率": "FRED · 2Y Treasury Yield",
+  "FRED · 5 年期美债收益率": "FRED · 5Y Treasury Yield",
+  "FRED · 10 年期美债收益率": "FRED · 10Y Treasury Yield",
+  "FRED · 30 年期美债收益率": "FRED · 30Y Treasury Yield",
+  "日本财务省 · 国债利率": "MOF Japan · JGB Yields",
+  "中国债券信息网 · 中债收益率曲线": "ChinaBond · Yield Curve",
+  "德国联邦银行 · 利率与收益率": "Bundesbank · Yields",
+  "ICE · 美元指数期货": "ICE · US Dollar Index Futures",
+  "FRED · 广义美元指数": "FRED · Broad Dollar Index",
+  "日本银行 · 外汇行情（每日）": "Bank of Japan · Daily FX",
+  "FRED · 美元兑日元": "FRED · USD/JPY",
+  "中国货币网 · 人民币汇率中间价": "CFETS · CNY Central Parity",
+  "FRED · 美元兑人民币": "FRED · USD/CNY",
+  "欧洲央行 · 欧元兑美元参考汇率": "ECB · EUR/USD Reference Rate",
+  "FRED · 欧元兑美元": "FRED · EUR/USD",
+  "世界黄金协会 · 金价数据": "World Gold Council · Gold Prices",
+  "LBMA · 贵金属定价": "LBMA · Precious Metal Prices",
+  白银协会: "The Silver Institute",
+  "EIA · 原油现货价格": "EIA · Crude Oil Spot Prices",
+  "EIA · 石油与液体燃料": "EIA · Petroleum & Other Liquids",
+  "伦敦金属交易所 · LME 铜": "LME · Copper",
+  国际铜业研究组织: "International Copper Study Group",
+  "FRED · 标普 500 指数": "FRED · S&P 500",
+  "FRED · 道琼斯工业平均指数": "FRED · Dow Jones Industrial Average",
+  "纳斯达克指数 · 纳斯达克 100": "Nasdaq · Nasdaq-100",
+  "纳斯达克指数 · 纳斯达克综合": "Nasdaq · Nasdaq Composite",
+  "Cboe · VIX 波动率指数": "Cboe · VIX Volatility Index",
+  "恒生指数公司 · 恒生指数": "Hang Seng Indexes · HSI",
+  "恒生指数公司 · 恒生科技指数": "Hang Seng Indexes · HSTECH",
+  "中证指数 · 沪深 300": "CSI · CSI 300",
+  "中证指数 · 上证综合指数": "CSI · SSE Composite",
+  "日经指数 · 日经平均股价": "Nikkei · Nikkei 225",
+  "日本交易所集团 · TOPIX": "JPX · TOPIX",
+  比特币项目官网: "Bitcoin.org",
+  以太坊项目官网: "Ethereum.org",
+  "Yahoo Finance 行情页": "Yahoo Finance",
+  "TradingView 商品页": "TradingView",
+  "Binance 交易页": "Binance",
+};
+
+const localizeLink = (link: ProfileLink, locale: Locale): ProfileLink =>
+  locale === "en" ? { ...link, label: EN_LINK_LABELS[link.label] ?? link.label } : link;
+
 /**
  * Every link of a real key, most specific first; a synthetic key has none (its operands have
  * their own). A later link to the site the source's own website already names is dropped, as is a
- * repeated URL.
+ * repeated URL. Dataset manifest links keep their original labels.
  */
-export function profileLinks({ key, kind, exchange, profile }: LinkInput): ProfileLink[] {
+export function profileLinks({ key, kind, exchange, profile }: LinkInput, locale: Locale = "zh"): ProfileLink[] {
   if (key.startsWith("=")) return [];
   const at = key.indexOf(":");
   const [source, ticker] = [key.slice(0, at), key.slice(at + 1)];
   const k = kind?.toLowerCase() ?? "";
   const listing = listingOf(source, ticker, exchange);
-  const site = profile?.website && linkHost(profile.website) ? [{ label: FUND_KINDS.has(k) ? "基金官网" : "官网", url: profile.website }] : [];
-  const official = ASSETS.filter((a) => a.keys.some((p) => keyMatches(p, key))).flatMap((a) => a.links.map(([label, url]) => ({ label, url })));
+  const site = profile?.website && linkHost(profile.website) ? [localizeLink({ label: FUND_KINDS.has(k) ? "基金官网" : "官网", url: profile.website }, locale)] : [];
+  const official = ASSETS.filter((a) => a.keys.some((p) => keyMatches(p, key))).flatMap((a) => a.links.map(([label, url]) => localizeLink({ label, url }, locale)));
   // what the source lists itself; stored text, so checked again before it becomes an href
   const given = (profile?.links ?? []).filter((l) => linkHost(l.url)).map((l) => ({ label: l.name, url: l.url }));
   const all = [
     ...site,
     ...given,
-    ...(listing && FUND_KINDS.has(k) ? issuerPage(listing, k, profile) : []),
-    ...(listing ? filings(listing, k) : []),
+    ...(listing && FUND_KINDS.has(k) ? issuerPage(listing, k, profile).map((l) => localizeLink(l, locale)) : []),
+    ...(listing ? filings(listing, k).map((l) => localizeLink(l, locale)) : []),
     ...official,
-    ...quotePage(source, ticker),
+    ...quotePage(source, ticker).map((l) => localizeLink(l, locale)),
   ];
   const siteHost = site[0] ? linkHost(site[0].url) : null;
   return all.filter((link, i) => all.findIndex((l) => l.url === link.url) === i && (i === 0 || !siteHost || linkHost(link.url) !== siteHost));

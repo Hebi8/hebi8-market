@@ -2,14 +2,15 @@
 import type { LineDash } from "@/components/drawing-style";
 import { isPresetFibTemplate, normalizeFibLevels, normalizeHex, type FibTemplate } from "@/components/fib";
 import { compile } from "@/indicators/formula";
-import { ALERT_CHECKS, ALERT_CONDS, defaultCheck, describeCondition, parseCondition, type AlertCheck, type AlertCondition, type AlertTrigger } from "./alert-conds";
+import { ALERT_CONDS, alertCheckLabel, defaultCheck, describeCondition, parseCondition, type AlertCheck, type AlertCondition, type AlertTrigger } from "./alert-conds";
 import { COLUMN_ID, MAX_COLUMNS, RESERVED_COLUMN_IDS, isColumnFormat, type ColumnDef, type ColumnFormat } from "./columns";
+import type { Locale } from "./i18n";
 import { CHANGE_PERIODS, DEFAULT_PERIODS, MAX_PERIODS, type ChangePeriod } from "./periods";
 
 export type { ColumnDef, ColumnFormat };
 export { MAX_COLUMNS };
 import type { Prices } from "./series";
-import { DATA_ID, TF_LABELS, hash6, isSynthetic, isTimeframe, isValidKey, tickerOf, type Timeframe } from "./symbols";
+import { DATA_ID, TF_LABELS, hash6, isSynthetic, isTimeframe, isValidKey, tfName, tickerOf, type Timeframe } from "./symbols";
 import { operands, parseSynth, synthName } from "./synth";
 import { groupNames } from "./watchlist";
 
@@ -442,13 +443,16 @@ function conditionAsAlert(raw: unknown, taken: Set<string>): Record<string, unkn
   return { id: conditionId(d.id, taken), label: d.label ?? d.id, when: d.formula, tf: isTimeframe(d.tf) ? d.tf : "W", notify: d.notify === true };
 }
 
-/** 「收盘价上穿 130,000」, 「5 根 K 线内上涨 3%」, or the formula with its timeframe. */
-/** 「K 线收盘」 or 「盘中价格」 when it is not what an alert of its kind does anyway. */
-export function checkNote(a: Pick<AlertDef, "key" | "check">): string | null {
-  return a.check === defaultCheck(a.key) ? null : ALERT_CHECKS[a.check];
+/** Non-default check mode label (`Bar close` / `Intraday price`, or Chinese equivalent). */
+export function checkNote(a: Pick<AlertDef, "key" | "check">, locale: Locale = "zh"): string | null {
+  return a.check === defaultCheck(a.key) ? null : alertCheckLabel(a.check, locale);
 }
 
-export function describeAlert(a: Pick<AlertDef, "condition" | "when" | "tf">): string {
+export function describeAlert(a: Pick<AlertDef, "condition" | "when" | "tf">, locale: Locale = "zh"): string {
+  if (locale === "en") {
+    if (a.condition) return a.condition.cond.startsWith("moving_") ? describeCondition(a.condition, "en") : `Close ${describeCondition(a.condition, "en")}`;
+    return `${tfName(a.tf, "en")} formula: ${a.when}`;
+  }
   if (a.condition) return a.condition.cond.startsWith("moving_") ? describeCondition(a.condition) : `收盘价${describeCondition(a.condition)}`;
   return `${TF_LABELS[a.tf]}线公式 ${a.when}`;
 }

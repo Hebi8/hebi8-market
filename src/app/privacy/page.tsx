@@ -1,15 +1,18 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { REPO_URL } from "@/lib/app-info";
+import { getLocale } from "@/lib/i18n-server";
 import { KEEP_DAYS } from "@/lib/usage";
 import { readConfigSafe, vaultDir } from "@/lib/vault";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "隐私说明" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getLocale()) === "en" ? "Privacy Notice" : "隐私说明" };
+}
 
 /** Updated whenever what the instance collects changes (design §1.7). */
-const UPDATED = "2026-10-13";
+const UPDATED = "2026-12-07";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -23,8 +26,128 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const ext = "text-accent hover:underline";
 
 /** What this instance keeps about the people who use it, and for how long. Public, like the rest of the site. */
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const locale = await getLocale();
   const owners = readConfigSafe(vaultDir()).config?.owners ?? [];
+
+  if (locale === "en") {
+    const operator = owners.length ? owners.map((o) => `@${o}`).join(", ") : "the operator of this instance";
+    return (
+      <main className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-5 py-8 text-sm">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-base font-medium">Privacy Notice</h1>
+          <p className="text-[11px] text-muted">Updated {UPDATED}</p>
+        </div>
+
+        <Section title="What this is">
+          <p>
+            hebi8/market is a personally operated market dashboard hosted by GitHub user {operator} on their own server and exposed through Cloudflare. The source code is public on{" "}
+            <a href={REPO_URL} target="_blank" rel="noreferrer" className={ext}>
+              GitHub
+            </a>
+            , so every detail below can be verified directly in the codebase. There are no ads; the only third-party analytics script is VibeCafé telemetry described below.
+          </p>
+        </Section>
+
+        <Section title="Access statistics">
+          <p>To monitor load and decide whether rate limiting is ever needed, the server records daily request counts (excluding static assets such as images and scripts). Each record contains only:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>The date, and whether the request arrived via the public tunnel or the operator&apos;s private network.</li>
+            <li>The request type (page, prefetch, action, or API) and matched route. Unknown paths are bucketed as &quot;other&quot;, and unknown chart symbols are bucketed under the generic chart route.</li>
+            <li>A visitor identifier: the first 16 hex characters of a salted hash of your IP address. Raw IP addresses are never stored, and the salt stays on the server.</li>
+            <li>Your GitHub username, if you are signed in.</li>
+          </ul>
+          <p>Statistics are deleted automatically after {KEEP_DAYS} days. Only the operator can view them, and they are never sold or shared with third parties.</p>
+        </Section>
+
+        <Section title="VibeCafé telemetry">
+          <p>
+            This project is listed on{" "}
+            <a href="https://vibecafe.ai" target="_blank" rel="noreferrer" className={ext}>
+              VibeCafé
+            </a>
+            , and each page loads its telemetry script (vibecafe.ai/telemetry/v1.js) to count project views. Your browser loads the script directly from vibecafe.ai and reports once per page load or navigation:
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Only the project ID, a &quot;view&quot; event type, and a randomly generated visitor ID are sent — no page URL, no GitHub username, and none of your saved content.</li>
+            <li>The visitor ID is stored in browser local storage; clearing local storage generates a new one.</li>
+            <li>As with directly loaded avatars and icons, VibeCafé sees these requests along with your IP address and user agent.</li>
+            <li>When Do Not Track or Global Privacy Control is enabled in your browser, the script neither generates an ID nor sends reports.</li>
+          </ul>
+        </Section>
+
+        <Section title="Cloudflare">
+          <p>
+            Public traffic passes through Cloudflare&apos;s network. Cloudflare processes connection metadata such as your IP address according to its{" "}
+            <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noreferrer" className={ext}>
+              Privacy Policy
+            </a>
+            .
+          </p>
+        </Section>
+
+        <Section title="GitHub sign-in & cookies">
+          <p>
+            Signing in is optional — you can browse the operator&apos;s public overview and charts read-only without signing in. Sign-in is handled through the GitHub App &quot;hebi8-market&quot; either by redirecting to GitHub or by entering a device code on GitHub.
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              The server stores your GitHub username, avatar URL, login timestamp, and the GitHub access token issued for that session. The token is used only for in-app feedback (opening issues under your account and listing recent feedback). Sessions created via &quot;Sign in on another device&quot; do not carry a GitHub token.
+            </li>
+            <li>
+              When signed in, your browser stores an HttpOnly session cookie (inaccessible to scripts) that expires after 30 days of inactivity; signing out removes the session from the server as well. Web redirect login also uses a temporary 10-minute cookie to verify the returning browser. In addition, if you switch the interface language, your browser stores a{" "}
+              <code className="text-fg">hebi8m_locale</code> cookie containing only your language preference (<code className="text-fg">zh</code> or <code className="text-fg">en</code>), with no identity information, valid for one year.
+            </li>
+            <li>Your avatar image is loaded directly by your browser from GitHub.</li>
+          </ul>
+        </Section>
+
+        <Section title="Data you save">
+          <p>
+            Once signed in, your watchlist, chart drawings, notes, review journals, and alerts are stored in your own directory on the server. Other users cannot see them, but they are plain files on the server and technically readable by the operator. Do not store sensitive secrets there.
+          </p>
+          <p>If you configure notifications, the server stores your Telegram chat ID or webhook URL solely to deliver the alerts you set up.</p>
+          <p>
+            If you generate personal tokens for agents in Settings, the server stores only the token hash along with your label, permission level, creation date, and last-used date; the plaintext token is shown only once at creation. Anyone holding a token can read your saved data as you (and modify it with write tokens), so share tokens only with tools you trust and revoke them in Settings when no longer needed.
+          </p>
+        </Section>
+
+        <Section title="Importing from TradingView">
+          <p>
+            When importing drawings from TradingView layouts in Settings, the <code className="text-fg">sessionid</code> and <code className="text-fg">sessionid_sign</code> cookies you paste are sent only with the &quot;Fetch layouts&quot; and &quot;Import&quot; requests and forwarded to tradingview.com. They are never saved, logged, or included in error messages. Imported watchlists and drawings are stored in your directory just like items you create directly.
+          </p>
+        </Section>
+
+        <Section title="Feedback">
+          <p>
+            Feedback submitted from the app becomes a public issue in the GitHub repository visible to everyone. Alongside what you write, it attaches the current page context, user agent, recent frontend errors, and app version.
+          </p>
+        </Section>
+
+        <Section title="Browser local storage">
+          <p>UI preferences (panel toggles, drawing modes, etc.) and unsaved drafts are kept in your browser&apos;s local storage and are not sent to the server. The VibeCafé visitor ID mentioned above is also stored there.</p>
+        </Section>
+
+        <Section title="Market data">
+          <p>Market data is fetched by the server from Yahoo, TradingView, Binance, and configured datasets. Your browser does not connect to those data sources directly, so they do not see your IP address.</p>
+          <p>
+            The one exception is instrument and exchange icons in the search dialog, which your browser loads directly from TradingView&apos;s CDN (s3-symbol-logo.tradingview.com). Like GitHub avatars, TradingView sees those image requests and your IP address.
+          </p>
+        </Section>
+
+        <Section title="Deletion & contact">
+          <p>
+            To request deletion of your data (vault files, sessions, notification settings, or username in access logs) or ask questions about this notice, please reach out via{" "}
+            <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer" className={ext}>
+              GitHub Issues
+            </a>
+            .
+          </p>
+        </Section>
+      </main>
+    );
+  }
+
   const operator = owners.length ? owners.map((o) => `@${o}`).join("、") : "本实例的运营者";
   return (
     <main className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-5 py-8 text-sm">
@@ -85,7 +208,10 @@ export default function PrivacyPage() {
         <p>登录是可选的，不登录也能只读浏览运营者公开的总览和图表。登录在 GitHub 上完成，通过 GitHub App「hebi8-market」：跳转到 GitHub 授权后回来，或者在 GitHub 上输入一串登录代码（设备授权）。</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>服务器保存你的 GitHub 用户名、头像地址、登录时间，以及 GitHub 发给这次登录的访问令牌。令牌只用于应用内的反馈：以你的名义提交，以及读取最近的反馈。用「在其他设备上登录」带到另一台设备的登录不带令牌。</li>
-          <li>浏览器里只有一个会话 Cookie，脚本读不到，连续 30 天没有使用后失效。退出登录会同时删除服务器上的会话。跳转登录的途中还有一个临时 Cookie，用来确认回来的是同一个浏览器，10 分钟后失效。</li>
+          <li>
+            登录后浏览器会保存一个会话 Cookie（脚本读不到，连续 30 天没有使用后失效），退出登录会同时删除服务器上的会话。跳转登录的途中还有一个临时 Cookie，用来确认回来的是同一个浏览器，10 分钟后失效。此外，如果你切换过界面语言，浏览器还会保存一个名为{" "}
+            <code className="text-fg">hebi8m_locale</code> 的 Cookie，仅记录语言偏好（<code className="text-fg">zh</code> 或 <code className="text-fg">en</code>），不含任何身份信息，有效期一年。
+          </li>
           <li>你的头像图片由浏览器直接从 GitHub 加载。</li>
         </ul>
       </Section>

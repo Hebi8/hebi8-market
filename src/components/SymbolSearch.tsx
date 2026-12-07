@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { displayGroupName, type Locale } from "@/lib/i18n";
 import { analyzeExpression, directKey, insertText, isCJK, isExpression, localSearch, logoUrl, mergeResults, sameSpread, suggestGroup, typeLabel, type SearchContext, type SearchResult } from "@/lib/search";
 import { isSynthetic, tickerOf } from "@/lib/symbols";
 import { synthOperand } from "@/lib/synth";
 import { displayName } from "@/lib/wellknown";
+import { useLocale } from "./UiProvider";
 
 const NEW_GROUP = "__new__";
 
@@ -43,15 +45,26 @@ interface SymbolSearchProps {
 }
 
 /** TradingView's spread buttons; `-` gets spaces so it is never read as part of a ticker like BRK-B */
-const OPERATORS = [
-  { text: "/", label: "÷", title: "除，比价：BTC/SPX" },
-  { text: "*", label: "×", title: "乘：2*SPY" },
-  { text: "+", label: "+", title: "加：SPY+QQQ" },
-  { text: " - ", label: "−", title: "减：SPY - QQQ" },
-  { text: "^", label: "^", title: "乘方：SPY^2" },
-  { text: "(", label: "(", title: "左括号：2*(SPY - QQQ)" },
-  { text: ")", label: ")", title: "右括号" },
-];
+const OPERATORS: Record<Locale, { text: string; label: string; title: string }[]> = {
+  zh: [
+    { text: "/", label: "÷", title: "除，比价：BTC/SPX" },
+    { text: "*", label: "×", title: "乘：2*SPY" },
+    { text: "+", label: "+", title: "加：SPY+QQQ" },
+    { text: " - ", label: "−", title: "减：SPY - QQQ" },
+    { text: "^", label: "^", title: "乘方：SPY^2" },
+    { text: "(", label: "(", title: "左括号：2*(SPY - QQQ)" },
+    { text: ")", label: ")", title: "右括号" },
+  ],
+  en: [
+    { text: "/", label: "÷", title: "Divide (spread): BTC/SPX" },
+    { text: "*", label: "×", title: "Multiply: 2*SPY" },
+    { text: "+", label: "+", title: "Add: SPY+QQQ" },
+    { text: " - ", label: "−", title: "Subtract: SPY - QQQ" },
+    { text: "^", label: "^", title: "Power: SPY^2" },
+    { text: "(", label: "(", title: "Open parenthesis: 2*(SPY - QQQ)" },
+    { text: ")", label: ")", title: "Close parenthesis" },
+  ],
+};
 const EXAMPLES = ["BTC/GOLD", "SPY/QQQ", "2*(SPY - QQQ)"];
 
 /** The instrument's round logo, or its first letter when there is none or it does not load. Remount it (`key`) for another logo. */
@@ -91,7 +104,10 @@ function RowMeta({ type, exchange, logo }: { type?: string; exchange?: string; l
 type Section = "key" | "watchlist" | "common" | "external";
 const sectionOf = (r: SearchResult): Section =>
   r.source === "key" ? "key" : r.source === "watchlist" ? "watchlist" : r.source === "alias" || r.source === "wellknown" ? "common" : "external";
-const SECTION_LABELS: Record<Section, string> = { key: "", watchlist: "自选", common: "常用", external: "搜索" };
+const SECTION_LABELS: Record<Locale, Record<Section, string>> = {
+  zh: { key: "", watchlist: "自选", common: "常用", external: "搜索" },
+  en: { key: "", watchlist: "Watchlist", common: "Popular", external: "Search" },
+};
 
 /**
  * One combobox for finding, opening, adding and comparing symbols, as in TradingView: choosing a
@@ -102,6 +118,7 @@ const SECTION_LABELS: Record<Section, string> = { key: "", watchlist: "自选", 
  * the operand at the caret and choosing one replaces it; the expression itself is the top row.
  */
 export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", placeholder, exclude = [], busy, error, onPick, onClose, pickActions }: SymbolSearchProps) {
+  const locale = useLocale();
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(initialQuery);
@@ -118,7 +135,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
   const [newGroup, setNewGroup] = useState<{ key: string; name: string } | null>(null);
 
   const trimmed = query.trim();
-  const expr = useMemo(() => (isExpression(trimmed) ? analyzeExpression(query, caret, ctx.aliases, (t) => found.get(t)) : null), [trimmed, query, caret, ctx.aliases, found]);
+  const expr = useMemo(() => (isExpression(trimmed) ? analyzeExpression(query, caret, ctx.aliases, (t) => found.get(t), locale) : null), [trimmed, query, caret, ctx.aliases, found, locale]);
   // what the list is for: the whole query, or the operand at the caret
   const term = expr ? (expr.active?.text ?? "") : trimmed;
   const searching = fetching.includes(term);
@@ -131,7 +148,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
   const active = activeFor.query === listFor ? activeFor.index : 0;
   const setActive = (index: number | ((i: number) => number)) =>
     setActiveFor({ query: listFor, index: typeof index === "function" ? index(active) : index });
-  const local = useMemo(() => localSearch(term, ctx), [term, ctx]);
+  const local = useMemo(() => localSearch(term, ctx, locale), [term, ctx, locale]);
   const rows = useMemo(() => {
     const merged = mergeResults(local, found.get(term) ?? []);
     const skip = new Set(exclude);
@@ -143,17 +160,18 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
     const watchedKey = sameSpread(expr.key, ctx.watchlist.map((x) => x.key), ctx.aliases);
     const w = ctx.watchlist.find((x) => x.key === watchedKey);
     const key = w?.key ?? expr.key;
-    const row: SearchResult = { key, name: w?.name ?? displayName(key), source: "key", inWatchlist: w?.group, suggestedGroup: w?.group ?? suggestGroup(key, undefined, ctx.groups) };
+    const row: SearchResult = { key, name: w?.name ?? displayName(key, null, null, locale, ctx.aliases), source: "key", inWatchlist: w?.group, suggestedGroup: w?.group ?? suggestGroup(key, undefined, ctx.groups) };
     return [row, ...operands];
-  }, [local, found, term, exclude, expr, ctx]);
+  }, [local, found, term, exclude, expr, ctx, locale]);
+  const sectionLabels = SECTION_LABELS[locale];
   const items = useMemo(
     () =>
       rows.map((r, i) => {
         const section = sectionOf(r);
-        const header = i === 0 || sectionOf(rows[i - 1]) !== section ? SECTION_LABELS[section] : "";
+        const header = i === 0 || sectionOf(rows[i - 1]) !== section ? sectionLabels[section] : "";
         return { r, section, header };
       }),
-    [rows],
+    [rows, sectionLabels],
   );
 
   useLayoutEffect(() => {
@@ -278,23 +296,44 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
   const optionId = (i: number) => `${id}-opt-${i}`;
   const activeRow = rows[active];
   const needsLogin = mode !== "pick" && readOnly && activeRow && !replaces(activeRow) && !groupOf(activeRow);
+  const en = locale === "en";
   const hint = !activeRow
     ? ""
     : replaces(activeRow)
-      ? `Enter 替换「${expr?.active?.text}」`
+      ? en
+        ? `Enter replace "${expr?.active?.text}"`
+        : `Enter 替换「${expr?.active?.text}」`
       : mode === "pick"
-        ? `Enter ${pickActions?.[0]?.label ?? "加入对比"}`
+        ? `Enter ${pickActions?.[0]?.label ?? (en ? "Compare" : "加入对比")}`
         : mode === "add"
           ? addable(activeRow)
-            ? "Enter 加入自选 · Tab 换组"
+            ? en
+              ? "Enter add · Tab group"
+              : "Enter 加入自选 · Tab 换组"
             : groupOf(activeRow)
-              ? "已在自选"
-              : "需登录"
+              ? en
+                ? "In watchlist"
+                : "已在自选"
+              : en
+                ? "Sign in required"
+                : "需登录"
           : groupOf(activeRow) || readOnly
             ? groupOf(activeRow)
-              ? "Enter 打开"
-              : "需登录"
-            : "Enter 打开 · Shift+Enter 加入自选 · Tab 换组";
+              ? en
+                ? "Enter open"
+                : "Enter 打开"
+              : en
+                ? "Sign in required"
+                : "需登录"
+            : en
+              ? "Enter open · Shift+Enter add · Tab group"
+              : "Enter 打开 · Shift+Enter 加入自选 · Tab 换组";
+
+  const operators = OPERATORS[locale];
+  const chosenGroupLabel = (r: SearchResult) => {
+    const g = chosenGroup(r);
+    return g === NEW_GROUP ? (en ? "New group" : "新分组") : displayGroupName(g, locale);
+  };
 
   return (
     <div role="combobox" aria-expanded={rows.length > 0} aria-haspopup="listbox" aria-controls={listId} aria-owns={listId} className="flex flex-col text-xs">
@@ -311,7 +350,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onKeyDown={onKeyDown}
-          placeholder={placeholder ?? "名称、代码、拼音、source:ticker，或 AAPL/MSFT"}
+          placeholder={placeholder ?? (en ? "Name, ticker, source:ticker, or spread like AAPL/MSFT" : "名称、代码、拼音、source:ticker，或 AAPL/MSFT")}
           aria-autocomplete="list"
           aria-controls={listId}
           aria-activedescendant={activeRow ? optionId(active) : undefined}
@@ -322,7 +361,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
         />
         {/* on a narrow screen the buttons wrap under the input rather than squeezing it */}
         <span className="flex shrink-0 gap-1 py-1.5">
-          {OPERATORS.map((op) => (
+          {operators.map((op) => (
             <button
               key={op.text}
               type="button"
@@ -342,7 +381,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
       </div>
       {!trimmed && (
         <div className="px-3 pt-2 text-[11px] text-muted">
-          比价试试：
+          {en ? "Try a spread: " : "比价试试："}
           {EXAMPLES.map((ex, i) => (
             <span key={ex}>
               {i > 0 && " · "}
@@ -357,8 +396,11 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
         {items.map(({ r, section, header }, i) => {
           const isActive = i === active;
           const ticker = tickerOf(r.key);
-          // a group named like the type (比价, 加密, 数据) already says it
-          const type = typeLabel(r) === groupOf(r) ? undefined : typeLabel(r);
+          const group = groupOf(r);
+          const groupShown = group ? displayGroupName(group, locale) : undefined;
+          const localizedType = typeLabel(r, locale);
+          // a group named like the type (Spreads/比价, Crypto/加密, Datasets/数据) already says it
+          const type = localizedType === groupShown || typeLabel(r) === group ? undefined : localizedType;
           return (
             <li key={r.key} role="presentation">
               {header && <div className="px-3 pt-2 pb-1 text-[11px] text-muted">{header}</div>}
@@ -375,7 +417,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                 {/* the name gives way down to 4rem, the code never; past that the row's buttons wrap to a second line */}
                 <span className="flex min-w-min flex-1 items-baseline gap-2">
                   <span className="w-16 max-w-fit grow truncate">
-                    {r.source === "key" && !replaces(r) && <span className="mr-1 text-muted">使用</span>}
+                    {r.source === "key" && !replaces(r) && <span className="mr-1 text-muted">{en ? "Use" : "使用"}</span>}
                     <span className="text-sm" title={r.name}>
                       {r.name}
                     </span>
@@ -384,10 +426,10 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                 </span>
                 {(type || r.exchange) && <RowMeta key={r.sourceLogo} type={type} exchange={r.exchange} logo={r.sourceLogo} />}
                 {replaces(r) ? (
-                  isActive && <span className="shrink-0 text-[11px] text-muted">替换</span>
+                  isActive && <span className="shrink-0 text-[11px] text-muted">{en ? "Replace" : "替换"}</span>
                 ) : mode === "pick" && pickActions ? (
                   !isActive ? (
-                    groupOf(r) && <span className="shrink-0 text-[11px] text-muted">{groupOf(r)}</span>
+                    groupShown && <span className="shrink-0 text-[11px] text-muted">{groupShown}</span>
                   ) : (
                     <span className="ml-auto flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       {pickActions.map((a, ai) => (
@@ -403,8 +445,10 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                       ))}
                     </span>
                   )
-                ) : groupOf(r) ? (
-                  <span className="shrink-0 text-[11px] text-muted">{section === "watchlist" ? groupOf(r) : `已在自选 · ${groupOf(r)}`}</span>
+                ) : groupShown ? (
+                  <span className="shrink-0 text-[11px] text-muted">
+                    {section === "watchlist" ? groupShown : en ? `In watchlist · ${groupShown}` : `已在自选 · ${groupShown}`}
+                  </span>
                 ) : addable(r) ? (
                   // on a phone the highlighted row's group chips take a line of their own, so the name stays readable
                   <span className={`ml-auto flex shrink-0 flex-wrap items-center gap-1 ${isActive ? "max-sm:basis-full" : ""}`} onClick={(e) => e.stopPropagation()}>
@@ -421,7 +465,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                             inputRef.current?.focus();
                           }
                         }}
-                        placeholder="新分组名 · Enter"
+                        placeholder={en ? "New group · Enter" : "新分组名 · Enter"}
                         autoFocus
                         className="h-[22px] w-28 rounded border border-accent bg-bg px-1.5 text-[11px] outline-none"
                       />
@@ -441,7 +485,7 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                             aria-pressed={on}
                             className={`h-[22px] rounded-full border px-2 text-[11px] ${on ? "border-fg bg-fg text-bg" : "border-line text-muted hover:border-muted"}`}
                           >
-                            {g === NEW_GROUP ? "新建分组…" : g}
+                            {g === NEW_GROUP ? (en ? "New group…" : "新建分组…") : displayGroupName(g, locale)}
                           </button>
                         );
                       })
@@ -451,8 +495,12 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                         type="button"
                         tabIndex={-1}
                         onClick={() => add(r)}
-                        aria-label={`加入自选「${chosenGroup(r) === NEW_GROUP ? "新分组" : chosenGroup(r)}」`}
-                        title={`加入自选 · ${chosenGroup(r) === NEW_GROUP ? "新分组" : chosenGroup(r)}${mode === "navigate" ? "（Shift+Enter）" : "（Enter）"}`}
+                        aria-label={en ? `Add to "${chosenGroupLabel(r)}"` : `加入自选「${chosenGroupLabel(r)}」`}
+                        title={
+                          en
+                            ? `Add to ${chosenGroupLabel(r)} (${mode === "navigate" ? "Shift+Enter" : "Enter"})`
+                            : `加入自选 · ${chosenGroupLabel(r)}${mode === "navigate" ? "（Shift+Enter）" : "（Enter）"}`
+                        }
                         className={`flex h-[22px] w-[22px] items-center justify-center rounded border text-sm leading-none ${isActive ? "border-fg text-fg hover:bg-fg hover:text-bg" : "border-transparent text-muted"}`}
                       >
                         +
@@ -460,20 +508,39 @@ export function SymbolSearch({ mode, ctx, readOnly = false, initialQuery = "", p
                     )}
                   </span>
                 ) : (
-                  mode === "pick" && isActive && <span className="shrink-0 text-[11px] text-muted">加入对比</span>
+                  mode === "pick" && isActive && <span className="shrink-0 text-[11px] text-muted">{en ? "Compare" : "加入对比"}</span>
                 )}
               </div>
             </li>
           );
         })}
       </ul>
-      {needsLogin && <div className="border-t border-line px-3 py-2 text-[11px] text-muted">登录后可以打开不在列表里的标的，并加入自己的自选</div>}
-      {(searching || error || failed.has(term) || expr?.error || (trimmed && rows.length === 0)) && (
-        <div className={`border-t border-line px-3 py-2 text-[11px] ${error ? "text-down" : "text-muted"}`}>
-          {error ?? (searching ? "搜索中…" : failed.has(term) ? "搜索失败，稍后再试" : expr?.error ? `表达式：${expr.error}` : "无结果，可直接输入 source:ticker 或 AAPL/MSFT 这样的表达式")}
+      {needsLogin && (
+        <div className="border-t border-line px-3 py-2 text-[11px] text-muted">
+          {en ? "Sign in to open unlisted symbols and add them to your watchlist" : "登录后可以打开不在列表里的标的，并加入自己的自选"}
         </div>
       )}
-      {busy && <div className="border-t border-line px-3 py-2 text-[11px] text-muted">拉取数据中…</div>}
+      {(searching || error || failed.has(term) || expr?.error || (trimmed && rows.length === 0)) && (
+        <div className={`border-t border-line px-3 py-2 text-[11px] ${error ? "text-down" : "text-muted"}`}>
+          {error ??
+            (searching
+              ? en
+                ? "Searching…"
+                : "搜索中…"
+              : failed.has(term)
+                ? en
+                  ? "Search failed, please try again later"
+                  : "搜索失败，稍后再试"
+                : expr?.error
+                  ? en
+                    ? `Expression: ${expr.error}`
+                    : `表达式：${expr.error}`
+                  : en
+                    ? "No results. Try source:ticker or a spread like AAPL/MSFT"
+                    : "无结果，可直接输入 source:ticker 或 AAPL/MSFT 这样的表达式")}
+        </div>
+      )}
+      {busy && <div className="border-t border-line px-3 py-2 text-[11px] text-muted">{en ? "Fetching data…" : "拉取数据中…"}</div>}
     </div>
   );
 }

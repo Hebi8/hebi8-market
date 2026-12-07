@@ -3,6 +3,7 @@
  * every keystroke; the external layer (Yahoo / Binance / TradingView / datasets) is filtered, deduplicated
  * and ranked here after the route handler has fetched it.
  */
+import { displayGroupName, type Locale } from "./i18n";
 import type { SearchHit } from "./sources/types";
 import { isSource, isSynthetic, isValidKey, parseKey, SOURCES, tickerOf, type Source } from "./symbols";
 import { canonicalSynth, lexSynth, writeSynth, type SynthToken } from "./synth";
@@ -143,9 +144,15 @@ export interface ExprAnalysis {
  * An expression as typed, at caret position `caret`; positions are the query's own. `hits` gives
  * the external search results for an operand's text, undefined while they have not arrived.
  */
-export function analyzeExpression(query: string, caret: number, aliases: Record<string, string>, hits: (text: string) => SearchResult[] | undefined = () => undefined): ExprAnalysis {
+export function analyzeExpression(
+  query: string,
+  caret: number,
+  aliases: Record<string, string>,
+  hits: (text: string) => SearchResult[] | undefined = () => undefined,
+  locale: Locale = "zh",
+): ExprAnalysis {
   // the leading `=` becomes a space so positions stay put
-  const tokens = lexSynth(query.replace(/^(\s*)=/, "$1 "));
+  const tokens = lexSynth(query.replace(/^(\s*)=/, "$1 "), locale);
   const operands: ExprOperand[] = tokens.flatMap((t) => {
     if (t.type !== "ref") return [];
     const found = hits(t.text);
@@ -160,12 +167,28 @@ export function analyzeExpression(query: string, caret: number, aliases: Record<
     if (t.type !== "ref") continue;
     const { text, key, pending } = operands[ref++];
     if (key) keys.set(t, key);
-    else if (pending) return { operands, active, key: null, error: `「${text}」搜索中…` };
-    else if (hasSourcePrefix(text)) return { operands, active, key: null, error: `「${text}」不是完整的 key；代码里有 - 或 / 时整个 key 要加引号，如 "data:gpu/4090-xianyu"` };
-    else return { operands, active, key: null, error: `「${text}」要从搜索结果里选一个标的` };
+    else if (pending) return { operands, active, key: null, error: locale === "en" ? `Searching "${text}"...` : `「${text}」搜索中…` };
+    else if (hasSourcePrefix(text)) {
+      return {
+        operands,
+        active,
+        key: null,
+        error:
+          locale === "en"
+            ? `"${text}" is not a full key; wrap keys containing - or / in quotes, e.g. "data:gpu/4090-xianyu"`
+            : `「${text}」不是完整的 key；代码里有 - 或 / 时整个 key 要加引号，如 "data:gpu/4090-xianyu"`,
+      };
+    } else {
+      return {
+        operands,
+        active,
+        key: null,
+        error: locale === "en" ? `Pick a symbol for "${text}" from the search results` : `「${text}」要从搜索结果里选一个标的`,
+      };
+    }
   }
   try {
-    return { operands, active, key: writeSynth(tokens, (t) => keys.get(t)!, aliases), error: null };
+    return { operands, active, key: writeSynth(tokens, (t) => keys.get(t)!, aliases, locale), error: null };
   } catch (err) {
     return { operands, active, key: null, error: err instanceof Error ? err.message : String(err) };
   }
@@ -236,28 +259,49 @@ const KIND_LABELS: Record<string, string> = {
   dataset: "数据",
 };
 
-/** A source's kind in Chinese (`equity` → 股票); one without a label stays as the source wrote it. */
-export const kindLabel = (kind: string) => KIND_LABELS[kind.toLowerCase()] ?? kind;
+const KIND_LABELS_EN: Record<string, string> = {
+  stock: "Stock",
+  equity: "Stock",
+  etf: "ETF",
+  fund: "Fund",
+  mutualfund: "Fund",
+  index: "Index",
+  futures: "Futures",
+  future: "Futures",
+  crypto: "Crypto",
+  cryptocurrency: "Crypto",
+  forex: "Forex",
+  currency: "Forex",
+  bond: "Bond",
+  commodity: "Commodity",
+  cfd: "CFD",
+  dataset: "Data",
+};
+
+/** A source's kind in the requested locale (`equity` → 股票 / Stock); unknown kinds stay as written. */
+export const kindLabel = (kind: string, locale: Locale = "zh") => (locale === "en" ? KIND_LABELS_EN : KIND_LABELS)[kind.toLowerCase()] ?? kind;
 
 /**
  * The short type on a search row, as TradingView shows it: its typespecs first (`commodity` +
  * `cfd` is a CFD, an index CFD says so), then the kind, then what the key itself says.
  */
-export function typeLabel(r: Pick<SearchResult, "key" | "kind" | "typespecs">): string | undefined {
-  const kind = r.kind ? KIND_LABELS[r.kind.toLowerCase()] : undefined;
-  if (r.typespecs?.includes("cfd")) return kind && kind !== "商品" && kind !== "CFD" ? `${kind} CFD` : "CFD";
-  if (r.typespecs?.includes("crypto")) return "加密";
+export function typeLabel(r: Pick<SearchResult, "key" | "kind" | "typespecs">, locale: Locale = "zh"): string | undefined {
+  const rawKind = r.kind?.toLowerCase();
+  const labels = locale === "en" ? KIND_LABELS_EN : KIND_LABELS;
+  const kind = rawKind ? labels[rawKind] : undefined;
+  if (r.typespecs?.includes("cfd")) return kind && rawKind !== "commodity" && rawKind !== "cfd" ? `${kind} CFD` : "CFD";
+  if (r.typespecs?.includes("crypto")) return locale === "en" ? "Crypto" : "加密";
   if (r.typespecs?.includes("etf")) return "ETF";
   if (kind) return kind;
-  if (isSynthetic(r.key)) return "比价";
+  if (isSynthetic(r.key)) return locale === "en" ? "Spread" : "比价";
   const { source, ticker } = parseKey(r.key);
-  if (source === "data") return "数据";
-  if (source === "binance") return "加密";
+  if (source === "data") return locale === "en" ? "Data" : "数据";
+  if (source === "binance") return locale === "en" ? "Crypto" : "加密";
   if (source === "yahoo") {
     // Yahoo's own spelling: ^ indices, =F futures, =X currencies
-    if (ticker.startsWith("^")) return "指数";
-    if (ticker.endsWith("=F")) return "期货";
-    if (ticker.endsWith("=X")) return "外汇";
+    if (ticker.startsWith("^")) return locale === "en" ? "Index" : "指数";
+    if (ticker.endsWith("=F")) return locale === "en" ? "Futures" : "期货";
+    if (ticker.endsWith("=X")) return locale === "en" ? "Forex" : "外汇";
   }
   return undefined;
 }
@@ -328,7 +372,7 @@ function aliasNames(key: string, aliases: Record<string, string>): string[] {
  * Watched symbols, then aliases and dictionary entries that are not watched yet; each section is
  * sorted by match quality and keeps its original order otherwise. Runs on the client.
  */
-export function localSearch(query: string, ctx: SearchContext): SearchResult[] {
+export function localSearch(query: string, ctx: SearchContext, locale: Locale = "zh"): SearchResult[] {
   const q = normalizeQuery(query);
   if (!q) return [];
   const lower = q.toLowerCase();
@@ -340,7 +384,7 @@ export function localSearch(query: string, ctx: SearchContext): SearchResult[] {
     const w = watched.get(direct);
     out.push({
       key: direct,
-      name: w?.name ?? displayName(direct),
+      name: w?.name ?? displayName(direct, null, null, locale, ctx.aliases),
       source: "key",
       inWatchlist: w?.group,
       suggestedGroup: w?.group ?? suggestGroup(direct, undefined, ctx.groups),
@@ -359,7 +403,7 @@ export function localSearch(query: string, ctx: SearchContext): SearchResult[] {
     return matchScore(lower, {
       codes: [...codesOf(w.key), ...aliasNames(w.key, ctx.aliases), ...(dict?.aliases ?? []), ...(dict?.codes ?? [])],
       names: [w.name, ...(dict ? [dict.zh, dict.en ?? ""] : [])],
-      other: [w.group],
+      other: locale === "en" ? [w.group, displayGroupName(w.group, "en")] : [w.group],
     });
   });
   for (const w of watchHits) {
@@ -372,7 +416,12 @@ export function localSearch(query: string, ctx: SearchContext): SearchResult[] {
   const common: Common[] = [];
   for (const [name, key] of Object.entries(ctx.aliases)) {
     if (watched.has(key) || common.some((c) => c.key === key)) continue;
-    common.push({ key, name: displayName(key), source: "alias", fields: { codes: [name, ...codesOf(key)], names: [wellKnownName(key) ?? ""], other: [] } });
+    common.push({
+      key,
+      name: displayName(key, null, null, locale, ctx.aliases),
+      source: "alias",
+      fields: { codes: [name, ...codesOf(key)], names: [wellKnownName(key, "zh") ?? "", wellKnownName(key, "en") ?? ""], other: [] },
+    });
   }
   for (const e of WELLKNOWN) {
     if (watched.has(e.key)) continue;
@@ -381,7 +430,7 @@ export function localSearch(query: string, ctx: SearchContext): SearchResult[] {
     if (existing) {
       existing.fields.codes.push(...fields.codes);
       existing.fields.names.push(...fields.names);
-    } else common.push({ key: e.key, name: e.zh, source: "wellknown", fields });
+    } else common.push({ key: e.key, name: locale === "en" ? (e.en ?? e.zh) : e.zh, source: "wellknown", fields });
   }
   for (const c of scored(common, (c) => matchScore(lower, c.fields))) {
     if (seen.has(c.key)) continue;
@@ -516,7 +565,7 @@ function bareCodes(key: string): string[] {
  * External hits merged, deduplicated and ranked: exact code > watched > dictionary > preferred
  * source for the kind of instrument > name prefix > the rest in arrival order.
  */
-export function rankExternal(query: string, raw: RawExternal, ctx: SearchContext): SearchResult[] {
+export function rankExternal(query: string, raw: RawExternal, ctx: SearchContext, locale: Locale = "zh"): SearchResult[] {
   const q = normalizeQuery(query);
   const lower = q.toLowerCase();
   const watched = new Map(ctx.watchlist.map((w) => [w.key, w]));
@@ -551,12 +600,13 @@ export function rankExternal(query: string, raw: RawExternal, ctx: SearchContext
       if (w) score += 500;
       if (dict) score += 400;
       score += sourceScore(h);
-      if (nameLower.startsWith(lower) || dict?.zh.startsWith(q)) score += 20;
+      if (nameLower.startsWith(lower) || dict?.zh.startsWith(q) || dict?.en?.toLowerCase().startsWith(lower)) score += 20;
       else if (nameLower.includes(lower)) score += 5;
       if (parseKey(h.key).source === "tv") score += TV_EXCHANGES.length - tvExchangeRank(h.key);
+      const dictName = dict ? (locale === "en" ? (dict.en ?? dict.zh) : dict.zh) : undefined;
       const result: SearchResult = {
         key: h.key,
-        name: w?.name ?? dict?.zh ?? h.name,
+        name: w?.name ?? dictName ?? h.name,
         exchange: h.exchange,
         kind: h.kind,
         typespecs: h.typespecs,

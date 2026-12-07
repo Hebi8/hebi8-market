@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { displayGroupName } from "@/lib/i18n";
 import { stepGroup, stepSymbol, type ListGroup } from "@/lib/watchlist";
+import { useLocale } from "./UiProvider";
 
 /**
  * Drag to reorder symbols and groups, for the overview table and the chart's watchlist panel.
@@ -107,6 +109,7 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 }
 
 export function useDragSort(options: Options) {
+  const locale = useLocale();
   const [dragging, setDragging] = useState<DragSource | null>(null);
   const [mark, setMark] = useState<DropMark | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -242,13 +245,13 @@ export function useDragSort(options: Options) {
       drop = { kind: "symbol", key: source.key, ...to };
       id = `s:${source.key}`;
       if (opts.current.collapsed.includes(to.group)) opts.current.expand(to.group);
-      setAnnouncement(`已移到「${to.group}」第 ${to.index + 1} 位`);
+      setAnnouncement(locale === "en" ? `Moved to "${displayGroupName(to.group, "en")}", position ${to.index + 1}` : `已移到「${to.group}」第 ${to.index + 1} 位`);
     } else {
       const index = stepGroup(groups, source.name, step);
       if (index === null) return;
       drop = { kind: "group", name: source.name, index };
       id = `g:${source.name}`;
-      setAnnouncement(`分组「${source.name}」移到第 ${index + 1} 位`);
+      setAnnouncement(locale === "en" ? `Moved group "${displayGroupName(source.name, "en")}" to position ${index + 1}` : `分组「${source.name}」移到第 ${index + 1} 位`);
     }
     const root = e.currentTarget.closest<HTMLElement>("[data-dnd-root]");
     opts.current.onDrop(drop);
